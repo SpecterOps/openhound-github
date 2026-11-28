@@ -174,7 +174,7 @@ class RepositoryRoleCache:
 
 def _client_for_org(ctx: SourceContext, org_login: str) -> RESTClient:
     for org in ctx.organizations:
-        if org.org_name == org_login:
+        if org.org_name.casefold() == org_login.casefold():
             return org.client
     return ctx.client
 
@@ -183,7 +183,7 @@ def _graphql_client_for_org(
     ctx: SourceContext, org_login: str
 ) -> tuple[RESTClient, str]:
     for org in ctx.organizations:
-        if org.org_name == org_login:
+        if org.org_name.casefold() == org_login.casefold():
             return graphql_client_and_path(org.client, org.graphql_client)
     return graphql_client_and_path(ctx.client, ctx.graphql_client)
 

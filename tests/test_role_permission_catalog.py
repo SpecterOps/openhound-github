@@ -16,6 +16,8 @@ from openhound_github.models.role_permission_catalog import RolePermissionCatalo
 from openhound_github.resources.organization import (
     OrgContext,
     SourceContext,
+    _client_for_org,
+    _graphql_client_for_org,
     organization_fine_grained_permissions,
     repository_fine_grained_permissions,
 )
@@ -38,8 +40,10 @@ def test_catalog_collects_all_pages_and_retains_descriptions(transformer, endpoi
         [{"name": "new_action", "description": "New action"}],
         [{"name": "other_action"}],
     ]
+    fallback_client = MagicMock()
     ctx = SourceContext(
-        client=client, organizations=[OrgContext(org_name="acme", client=client)]
+        client=fallback_client,
+        organizations=[OrgContext(org_name="acme", client=client)],
     )
     (row,) = transformer.__wrapped__(SimpleNamespace(login="Acme"), ctx)
     assert RolePermissionCatalog(**row).model_dump() == {
@@ -53,6 +57,7 @@ def test_catalog_collects_all_pages_and_retains_descriptions(transformer, endpoi
     client.paginate.assert_called_once_with(
         f"/orgs/Acme/{endpoint}", params={"per_page": 100}
     )
+    fallback_client.paginate.assert_not_called()
 
 
 @pytest.mark.parametrize("partial", [False, True])
@@ -328,3 +333,31 @@ def test_catalog_collection_pipeline_preserves_complete_definition_lists(tmp_pat
         assert records[0]["permissions"] == [
             {"name": action, "description": "Description retained"}
         ]
+
+
+@pytest.mark.parametrize("matched", [True, False])
+@pytest.mark.parametrize("dedicated_graphql", [True, False])
+def test_org_client_selection_matches_case_insensitively_and_preserves_fallback(
+    matched, dedicated_graphql
+):
+    org_client = MagicMock()
+    fallback_client = MagicMock()
+    org_graphql = MagicMock() if dedicated_graphql else None
+    fallback_graphql = MagicMock() if dedicated_graphql else None
+    ctx = SourceContext(
+        client=fallback_client,
+        graphql_client=fallback_graphql,
+        organizations=[
+            OrgContext(org_name="AcMe", client=org_client, graphql_client=org_graphql)
+        ],
+    )
+    login = "aCmE" if matched else "other"
+    assert _client_for_org(ctx, login) is (org_client if matched else fallback_client)
+    selected, path = _graphql_client_for_org(ctx, login)
+    expected = (
+        (org_graphql if matched else fallback_graphql)
+        if dedicated_graphql
+        else (org_client if matched else fallback_client)
+    )
+    assert selected is expected
+    assert path == ("" if dedicated_graphql else "/graphql")
