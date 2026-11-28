@@ -505,6 +505,16 @@ def ensure_app_installation_input_tables(
 ) -> None:
     """Provide lookup columns for empty or older installation inventories."""
     tables = {
+        "organization_fine_grained_permissions": {
+            "org_login": "VARCHAR",
+            "permissions": "JSON",
+            "collection_complete": "BOOLEAN",
+        },
+        "repository_fine_grained_permissions": {
+            "org_login": "VARCHAR",
+            "permissions": "JSON",
+            "collection_complete": "BOOLEAN",
+        },
         "app_owners": {
             "node_id": "VARCHAR",
             "type": "VARCHAR",

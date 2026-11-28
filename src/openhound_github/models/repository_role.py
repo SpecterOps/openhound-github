@@ -742,6 +742,7 @@ class RepoRole(BaseAsset):
                     "Repository",
                     self.permissions if "permissions" in self.model_fields_set else None,
                     synthesized=self.type == "default",
+                    permission_targets=self._lookup.role_permission_catalog(self.org_login)[0],
                 ),
                 type=self.type,
                 repository_name=self.repository_name,

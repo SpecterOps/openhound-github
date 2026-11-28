@@ -94,6 +94,8 @@ def preproc(ctx: PreProcContext):
         "org_runner_group_memberships": "org_runner_group_memberships",
         "repo_runners": "repo_runners",
         "org_roles": "org_roles",
+        "organization_fine_grained_permissions": "organization_fine_grained_permissions",
+        "repository_fine_grained_permissions": "repository_fine_grained_permissions",
         "org_role_members": "org_role_members",
         "org_role_teams": "org_role_teams",
         "projected_enterprise_teams": "projected_enterprise_teams",

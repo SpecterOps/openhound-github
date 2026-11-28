@@ -1,4 +1,4 @@
-"""Preparatory native-role catalog; existing evaluators do not use these helpers.
+"""Role permission classification with packaged fallbacks; evaluators remain separate.
 
 The packaged snapshot retains the user-supplied declarations and their provenance.
 Role permissions are action identifiers, not App-style permission:access pairs.
@@ -6,7 +6,7 @@ Catalog baselines are separate from current API observations. Callers must verif
 that a role is predefined before using a built-in baseline for a collected role.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from importlib.resources import files
 import json
 
@@ -33,16 +33,23 @@ def permission_target_type(permission: str) -> str | None:
     return _PERMISSIONS.get(permission, {}).get("target_type")
 
 
-def split_role_permissions(permissions: Iterable[str]) -> dict[str, list[str]]:
+def split_role_permissions(
+    permissions: Iterable[str],
+    *,
+    permission_targets: Mapping[str, str | None] | None = None,
+) -> dict[str, list[str]]:
     """Preserve native names; unknown or unsupported targets remain unclassified."""
     result = {
         f"permissions_{scope}": []
         for scope in (*_SCOPE_FOR_TARGET.values(), "unclassified")
     }
     for permission in sorted(set(permissions)):
-        scope = _SCOPE_FOR_TARGET.get(
-            permission_target_type(permission), "unclassified"
+        target = (
+            permission_targets[permission]
+            if permission_targets is not None and permission in permission_targets
+            else permission_target_type(permission)
         )
+        scope = _SCOPE_FOR_TARGET.get(target, "unclassified")
         result[f"permissions_{scope}"].append(permission)
     return result
 
@@ -135,13 +142,17 @@ def role_permission_properties(
     permissions: Iterable[str] | None,
     *,
     synthesized: bool,
+    permission_targets: Mapping[str, str | None] | None = None,
+    organization_owner_permissions: Iterable[str] | None = None,
 ) -> dict[str, list[str] | None]:
     """Export direct API grants or a verified synthesized-role baseline.
 
     API lists, including empty lists, remain authoritative. Synthesized records
     carry empty placeholder lists; only those use the packaged catalog. Missing
     synthesized baselines export empty arrays pending definitions; catalog
-    metadata continues to track the missing baselines.
+    metadata continues to track the missing baselines. Complete per-organization
+    catalogs override scope classification and seed known organization-owner
+    permissions without altering raw role declarations or repository inheritance.
     """
     scopes = {
         "Repository": ("repository",),
@@ -158,6 +169,18 @@ def role_permission_properties(
         groups = split_role_permissions(permissions)
     else:
         return {key: None for key in sorted(fields)}
+    direct = {permission for group in groups.values() for permission in group}
+    overrides = dict(permission_targets or {})
+    if (
+        synthesized
+        and target_type == "Organization"
+        and role_name == "owners"
+        and organization_owner_permissions is not None
+    ):
+        for permission in organization_owner_permissions:
+            direct.add(permission)
+            overrides.setdefault(permission, "Organization")
+    groups = split_role_permissions(direct, permission_targets=overrides)
     # Unexpected cross-scope actions remain visible without adding irrelevant
     # properties to this role kind or changing the raw evaluator inputs.
     unknown = set(groups["permissions_unclassified"])

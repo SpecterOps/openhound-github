@@ -281,11 +281,14 @@ class OrgRole(BaseAsset):
 
     @property
     def _permission_properties(self):
+        targets, owner_permissions = self._lookup.role_permission_catalog(self.org_login)
         return role_permission_properties(
             self.name,
             "Organization",
             self.permissions if "permissions" in self.model_fields_set else None,
             synthesized=self.type == "default" and self.source in {None, "Default"},
+            permission_targets=targets,
+            organization_owner_permissions=owner_permissions,
         )
 
     @property

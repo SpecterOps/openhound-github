@@ -112,6 +112,47 @@ class GithubLookup(LookupManager):
         )
 
     @lru_cache
+    def role_permission_catalog(
+        self, org_login: str
+    ) -> tuple[dict[str, str | None], tuple[str, ...] | None]:
+        """Read complete per-organization catalogs; older collections use static fallback."""
+        targets = {}
+        organization_permissions = None
+        for table, target in [
+            ("organization_fine_grained_permissions", "Organization"),
+            ("repository_fine_grained_permissions", "Repository"),
+        ]:
+            exists = self._find_single_object(
+                "SELECT count(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = ?",
+                [self.schema, table],
+            )
+            if not exists:
+                continue
+            rows = self._find_all_objects(
+                f"SELECT permissions FROM {self.schema}.{table} WHERE lower(org_login) = lower(?) AND collection_complete IS TRUE",
+                [org_login],
+            )
+            if not rows:
+                continue
+            names = set()
+            for (payload,) in rows:
+                definitions = json.loads(payload) if isinstance(payload, str) else payload
+                names.update(item["name"] for item in definitions or [])
+            if target == "Organization":
+                organization_permissions = tuple(sorted(names))
+            for name in names:
+                if name in targets and targets[name] != target:
+                    targets[name] = None
+                    logger.warning(
+                        "Ambiguous role permission %r in catalogs for organization %r",
+                        name,
+                        org_login,
+                    )
+                else:
+                    targets[name] = target
+        return targets, organization_permissions
+
+    @lru_cache
     def org_id(self) -> str | None:
         res = self._find_single_object(
             f"""SELECT node_id FROM {self.schema}.organizations"""

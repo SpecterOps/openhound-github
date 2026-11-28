@@ -205,6 +205,28 @@ extension schema to display these capabilities and their entity panels.
 
 ### Role permission catalog
 
+The collector reads `/orgs/{org}/organization-fine-grained-permissions` and
+`/orgs/{org}/repository-fine-grained-permissions` with each organization's
+configured client. The `organization_fine_grained_permissions` and
+`repository_fine_grained_permissions` resources retain permission names,
+descriptions, and a per-organization completion flag. They emit no graph nodes.
+Complete catalogs take precedence when classifying organization and repository
+role actions. An action listed in both catalogs remains unclassified; missing
+or incomplete catalogs use the packaged mappings below.
+
+Synthesized organization owners receive the known organization permissions from
+their complete organization catalog. This does not assert that the catalog
+covers every owner-only action. Members and API-provided roles do not acquire
+these grants. Repository inheritance and existing evaluator inputs are unchanged.
+
+To add the catalogs to an existing collection, collect these resources and then
+rerun preprocessing and conversion:
+
+```bash
+uv run openhound collect github ./output organization_fine_grained_permissions repository_fine_grained_permissions
+```
+
+
 The preparatory catalog in `src/openhound_github/data/role_permissions.json`
 preserves the supplied role definitions, native permission names, target types,
 and source checksum. Supplemental target mappings record explicit user
@@ -228,8 +250,9 @@ both name and target type, so equal names at different scopes remain distinct.
 Repository, organization, and enterprise role nodes export these scoped arrays
 and a nullable `base_role`. API permission lists (including empty lists) are
 preserved as direct grants. Collector-synthesized built-ins use verified catalog
-baselines; missing synthesized baselines export empty placeholder arrays until
-their definitions are added. These placeholders do not imply the roles lack
+baselines; organization owners additionally use their complete collected
+organization catalog. Other missing synthesized baselines export empty
+placeholder arrays until their definitions are added. These placeholders do not imply the roles lack
 permissions. Enterprise role nodes export scoped
 arrays in place of the former unscoped `permissions` property. Raw collected
 permission lists are retained for existing evaluators.
