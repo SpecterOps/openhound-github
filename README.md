@@ -216,7 +216,11 @@ overwritten or supplemented by the snapshot.
 Catalog helpers classify native actions into `permissions_repository`,
 `permissions_organization`, and `permissions_enterprise` using declared resource
 targets (`Business` maps to enterprise). Unknown actions and unsupported targets
-are retained in `permissions_unclassified`, without guessing from their names.
+are retained in `permissions_unclassified`, without guessing from their names. Role nodes
+export only applicable scopes: repository roles have `permissions_repository`,
+organization roles have `permissions_repository` and `permissions_organization`,
+and enterprise roles have only `permissions_enterprise`. All retain `permissions_unclassified`,
+including unexpected actions targeting a scope outside the role kind.
 Direct built-in lists exclude permissions supplied by their explicit base chain;
 cross-resource inheritance remains a role relationship. Roles are identified by
 both name and target type, so equal names at different scopes remain distinct.
@@ -253,8 +257,8 @@ Role graph IDs use `GH_RR_` (repository), `GH_OR_` (organization), and `GH_ER_`
 IDs, not native GitHub node IDs. The graph `id` and `node_id` property match.
 Collector-synthesized roles use a stable name key; API roles, including predefined
 ones, use their numeric role ID so renaming them preserves identity. Parent IDs
-come from collected numeric database IDs. `github_role_id` retains the source
-record's ID. Assignments, inheritance, capability edges, and composition queries
+come from collected numeric database IDs. `database_id` retains the numeric GitHub role ID for API-provided roles;
+collector-synthesized roles leave it unset. Assignments, inheritance, capability edges, and composition queries
 use the same encoded role identities. Refresh the lookup and graph with
 preprocess/convert; no recollection is needed when parent database IDs and role
 records are already present.

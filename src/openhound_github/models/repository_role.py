@@ -204,10 +204,8 @@ class GHRepoRoleProperties(GHNodeProperties):
     """Repository role properties; Explore queries live in the extension schema.
     
     Attributes:
-        github_role_id: Original role record ID before collector node-ID encoding.
+        database_id: Numeric GitHub role ID; unset for collector-synthesized roles.
         permissions_repository: Direct native permissions for repository resources.
-        permissions_organization: Direct native permissions for organization resources.
-        permissions_enterprise: Direct native permissions for enterprise resources.
         permissions_unclassified: Direct actions with unknown or unsupported targets.
         base_role: Immediate base role name, or null when no base is declared.
         short_name: The short role name (e.g., `read`, `write`, `admin`, `triage`, `maintain`, or custom role name).
@@ -222,11 +220,9 @@ class GHRepoRoleProperties(GHNodeProperties):
     repository_id: str
     environment_name: str
     type: str
-    github_role_id: int | None = None
+    database_id: int | None = None
     base_role: str | None = None
     permissions_repository: list[str] | None = None
-    permissions_organization: list[str] | None = None
-    permissions_enterprise: list[str] | None = None
     permissions_unclassified: list[str] | None = None
 
 
@@ -739,7 +735,7 @@ class RepoRole(BaseAsset):
                 displayname=self.name,
                 node_id=rid,
                 short_name=self.name,
-                github_role_id=self.id,
+                database_id=None if self.type == "default" else self.id,
                 base_role=self.base_role if self.base_role != "none" else None,
                 **role_permission_properties(
                     self.name,

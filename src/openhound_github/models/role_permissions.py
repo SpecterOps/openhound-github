@@ -143,9 +143,28 @@ def role_permission_properties(
     synthesized baselines export empty arrays pending definitions; catalog
     metadata continues to track the missing baselines.
     """
+    scopes = {
+        "Repository": ("repository",),
+        "Organization": ("repository", "organization"),
+        "Enterprise": ("enterprise",),
+        "Business": ("enterprise",),
+    }[target_type]
+    fields = {f"permissions_{scope}" for scope in (*scopes, "unclassified")}
     if synthesized:
-        baseline = builtin_role_permissions(role_name, target_type)
-        return baseline if baseline is not None else split_role_permissions([])
+        groups = builtin_role_permissions(role_name, target_type)
+        if groups is None:
+            groups = split_role_permissions([])
     elif permissions is not None:
-        return split_role_permissions(permissions)
-    return {key: None for key in split_role_permissions([])}
+        groups = split_role_permissions(permissions)
+    else:
+        return {key: None for key in sorted(fields)}
+    # Unexpected cross-scope actions remain visible without adding irrelevant
+    # properties to this role kind or changing the raw evaluator inputs.
+    unknown = set(groups["permissions_unclassified"])
+    for key, values in groups.items():
+        if key not in fields:
+            unknown.update(values)
+    return {
+        key: sorted(unknown) if key == "permissions_unclassified" else groups[key]
+        for key in sorted(fields)
+    }

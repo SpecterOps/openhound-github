@@ -249,9 +249,35 @@ def test_role_nodes_export_api_grants_by_target_without_changing_raw_data(kind):
     ]
     role = make_role(kind, permissions=permissions, base_role="read")
     properties = asdict(role.as_node.properties)
-    assert {k: v for k, v in properties.items() if k.startswith("permissions_")} == (
-        catalog.split_role_permissions(permissions)
-    )
+    expected = {
+        "repository": {
+            "permissions_repository": ["read_repo_contents"],
+            "permissions_unclassified": [
+                "future_action",
+                "manage_enterprise_security_products",
+                "manage_org_security_products",
+            ],
+        },
+        "organization": {
+            "permissions_repository": ["read_repo_contents"],
+            "permissions_organization": ["manage_org_security_products"],
+            "permissions_unclassified": [
+                "future_action",
+                "manage_enterprise_security_products",
+            ],
+        },
+        "enterprise": {
+            "permissions_enterprise": ["manage_enterprise_security_products"],
+            "permissions_unclassified": [
+                "future_action",
+                "manage_org_security_products",
+                "read_repo_contents",
+            ],
+        },
+    }[kind]
+    exported = {k: v for k, v in properties.items() if k.startswith("permissions_")}
+    assert exported == expected
+    assert flattened(exported) == set(permissions)
     assert "permissions" not in properties
     assert properties["base_role"] == "read"
     assert role.permissions == permissions
@@ -268,8 +294,8 @@ def test_synthesized_repository_node_exports_only_direct_catalog_permissions(
     properties = role.as_node.properties
     assert properties.base_role == base
     assert len(properties.permissions_repository) == count
-    assert properties.permissions_organization == []
-    assert properties.permissions_enterprise == []
+    assert not hasattr(properties, "permissions_organization")
+    assert not hasattr(properties, "permissions_enterprise")
     assert role.permissions == []  # Evaluators still receive the original data.
     if base:
         assert "read_repo_contents" not in properties.permissions_repository
@@ -282,7 +308,8 @@ def test_synthesized_repository_node_exports_only_direct_catalog_permissions(
 @pytest.mark.parametrize("kind", ["repository", "organization", "enterprise"])
 def test_custom_role_named_like_builtin_does_not_receive_catalog_permissions(kind):
     role = make_role(kind, name="read")
-    assert role.as_node.properties.permissions_repository == []
+    scope = "enterprise" if kind == "enterprise" else "repository"
+    assert getattr(role.as_node.properties, f"permissions_{scope}") == []
     assert role.as_node.properties.permissions_unclassified == []
 
 
@@ -292,8 +319,8 @@ def test_predefined_api_empty_list_does_not_fall_back_to_catalog(kind):
         "security_manager" if kind == "organization" else "enterprise_security_manager"
     )
     role = make_role(kind, name=name, source="Predefined")
-    assert role.as_node.properties.permissions_repository == []
-    assert role.as_node.properties.permissions_enterprise == []
+    scope = "enterprise" if kind == "enterprise" else "repository"
+    assert getattr(role.as_node.properties, f"permissions_{scope}") == []
     assert role.as_node.properties.permissions_unclassified == []
 
 
@@ -302,7 +329,12 @@ def test_predefined_api_empty_list_does_not_fall_back_to_catalog(kind):
 def test_missing_synthesized_baseline_exports_empty_properties(kind, name):
     role = make_role(kind, name=name, type="default", source="Default")
     properties = role.as_node.properties
-    for scope in ["repository", "organization", "enterprise", "unclassified"]:
+    scopes = (
+        ["enterprise", "unclassified"]
+        if kind == "enterprise"
+        else ["repository", "organization", "unclassified"]
+    )
+    for scope in scopes:
         assert getattr(properties, f"permissions_{scope}") == []
 
 
@@ -319,7 +351,11 @@ def test_predefined_api_disagreement_exports_only_current_api_permissions():
     ]
     assert properties.permissions_unclassified == []
     assert "manage_enterprise_security_products" not in flattened(
-        {key: getattr(properties, key) for key in catalog.split_role_permissions([])}
+        {
+            key: value
+            for key, value in vars(properties).items()
+            if key.startswith("permissions_")
+        }
     )
 
 

@@ -77,12 +77,10 @@ class GHEnterpriseRoleProperties(GHNodeProperties):
     """Properties for a GitHub enterprise role.
 
     Attributes:
-        permissions_repository: Direct native permissions for repository resources.
-        permissions_organization: Direct native permissions for organization resources.
         permissions_enterprise: Direct native permissions for enterprise resources.
         permissions_unclassified: Direct actions with unknown or unsupported targets.
         base_role: Immediate base role name, or null when no base is declared.
-        github_role_id: The raw GitHub role ID.
+        database_id: Numeric GitHub role ID; unset for collector-synthesized roles.
         short_name: The role short name.
         description: The role description.
         source: The role source.
@@ -92,13 +90,11 @@ class GHEnterpriseRoleProperties(GHNodeProperties):
         environment_name: The enterprise environment name.
     """
 
-    github_role_id: str | int | None = None
+    database_id: int | None = None
     short_name: str | None = None
     description: str | None = None
     source: str | None = None
     base_role: str | None = None
-    permissions_repository: list[str] | None = None
-    permissions_organization: list[str] | None = None
     permissions_enterprise: list[str] | None = None
     permissions_unclassified: list[str] | None = None
     type: str | None = None
@@ -339,7 +335,7 @@ class EnterpriseRole(BaseAsset):
                 node_id=self.node_id,
                 environmentid=self._lookup.enterprise_id(),
                 environment_name=self.enterprise_slug,
-                github_role_id=self.id,
+                database_id=None if self.source == "Default" else int(self.id),
                 short_name=self.name,
                 base_role=self.base_role if self.base_role != "none" else None,
                 **role_permission_properties(

@@ -105,7 +105,7 @@ def test_api_predefined_roles_use_api_namespace_and_nodes_preserve_raw_ids(looku
         == node.properties.node_id
         == lookup.org_role_node_id("O_1", "app_manager")
     )
-    assert node.properties.github_role_id == 33679
+    assert node.properties.database_id == 33679
     role.name = "renamed"
     assert role.node_id == node.id
 
@@ -125,7 +125,7 @@ def test_repository_nodes_and_assignments_share_ids_and_base_references(lookup):
     node = role.as_node
     assert decode(node.id) == ("GH_RR", [1, 201, "api", 5])
     assert node.id == node.properties.node_id
-    assert node.properties.github_role_id == 5
+    assert node.properties.database_id == 5
     base = next(role.edges)
     assert base.end.value == role_node_id("repository", 201, "write", builtin=True)
     assignment = RepoRoleAssignment(
@@ -201,7 +201,7 @@ def test_enterprise_nodes_and_assignments_share_both_namespaces(
         [1, 301, "builtin" if builtin else "api", name if builtin else int(key)],
     )
     assert node.id == node.properties.node_id
-    assert node.properties.github_role_id == key
+    assert node.properties.database_id == (None if builtin else int(key))
     assignment = EnterpriseRoleUser(
         node_id="U_1",
         assignment="direct",
@@ -233,3 +233,50 @@ def test_missing_parent_ids_fail_and_missing_api_role_definitions_are_not_fabric
     assert lookup.repo_role_node_id("R_1", "missing") is None
     with pytest.raises(ValueError, match="Missing organization database ID"):
         lookup.org_role_node_id("missing", "owners")
+
+
+@pytest.mark.parametrize("name", ["read", "triage", "write", "maintain", "admin"])
+def test_synthesized_repository_roles_do_not_export_local_ids_as_database_ids(
+    lookup, name
+):
+    role = RepoRole(
+        id=0,
+        name=name,
+        type="default",
+        org_login="acme",
+        repository_node_id="R_1",
+        repository_name="repo",
+        repository_full_name="acme/repo",
+    )
+    role._lookup = lookup
+    node = role.as_node
+    assert node.properties.database_id is None
+    assert not hasattr(node.properties, "github_role_id")
+    assert decode(node.id) == ("GH_RR", [1, 201, "builtin", name])
+
+
+@pytest.mark.parametrize("kind", ["organization", "enterprise"])
+@pytest.mark.parametrize("name,local_id", [("owners", 1), ("members", 2)])
+def test_synthesized_account_roles_have_no_database_id(lookup, kind, name, local_id):
+    if kind == "organization":
+        role = OrgRole(
+            id=local_id,
+            name=name,
+            type="default",
+            org_node_id="O_1",
+            org_login="acme",
+            created_at=datetime(2026, 1, 1),
+        )
+    else:
+        role = EnterpriseRole(
+            id=name,
+            name=name,
+            source="Default",
+            enterprise_node_id="E_1",
+            enterprise_slug="acme",
+        )
+    role._lookup = lookup
+    node = role.as_node
+    assert node.properties.database_id is None
+    assert not hasattr(node.properties, "github_role_id")
+    assert decode(node.id)[1][2:] == ["builtin", name]

@@ -90,10 +90,9 @@ class GHOrgRoleProperties(GHNodeProperties):
     """Organization role properties; Explore queries live in the extension schema.
 
     Attributes:
-        github_role_id: Original role record ID before collector node-ID encoding.
+        database_id: Numeric GitHub role ID; unset for collector-synthesized roles.
         permissions_repository: Direct native permissions for repository resources.
         permissions_organization: Direct native permissions for organization resources.
-        permissions_enterprise: Direct native permissions for enterprise resources.
         permissions_unclassified: Direct actions with unknown or unsupported targets.
         base_role: Immediate base role name, or null when no base is declared.
         short_name: The short display name of the role (e.g., `Owners`, `Members`, or the custom role name).
@@ -105,11 +104,10 @@ class GHOrgRoleProperties(GHNodeProperties):
     short_name: str
     type: str
     source: str | None = None
-    github_role_id: int | None = None
+    database_id: int | None = None
     base_role: str | None = None
     permissions_repository: list[str] | None = None
     permissions_organization: list[str] | None = None
-    permissions_enterprise: list[str] | None = None
     permissions_unclassified: list[str] | None = None
     environment_name: str | None = None
 
@@ -271,7 +269,7 @@ class OrgRole(BaseAsset):
                 displayname=qualified_name,
                 node_id=self.node_id,
                 short_name=self.name,
-                github_role_id=self.id,
+                database_id=None if self.type == "default" and self.source in {None, "Default"} else self.id,
                 base_role=self.base_role if self.base_role != "none" else None,
                 **self._permission_properties,
                 type=self.type,
