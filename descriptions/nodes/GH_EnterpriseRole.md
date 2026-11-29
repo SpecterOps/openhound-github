@@ -6,6 +6,11 @@ The role a user or team has at the GitHub Enterprise level.
 
 Default `owners` and predefined `enterprise_app_manager` roles receive composed GH_CanManageApp edges only to registrations owned by their exact enterprise. Organization-owned Apps require the applicable organization management path.
 
+The built-in `owners` role receives traversable GH_CanAssignSelf edges to
+collected built-in owners and members roles of organizations within the same
+enterprise. Holders can change their own organization affiliation to those
+roles; the edges express potential access rather than existing membership.
+
 ## Properties
 
 | Property | Type | Description |

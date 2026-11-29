@@ -6,6 +6,11 @@ Represents an organization-level role such as Owner, Member, or a custom organiz
 
 The `owners` role and predefined `app_manager` role receive composed GH_CanManageApp edges to registrations owned by their organization. The raw `source` field identifies predefined API roles even when older collections label their `type` as `custom`. Matching names on custom roles do not establish App management.
 
+Built-in owners and members roles can receive incoming GH_CanAssignSelf edges
+from their enterprise's built-in owners role. Those edges represent the ability
+to change one's own organization affiliation, and do not add existing or
+effective members to this role.
+
 ## Properties
 
 | Property | Type | Description |

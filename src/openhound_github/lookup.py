@@ -231,6 +231,27 @@ class GithubLookup(LookupManager):
         )
 
     @lru_cache
+    def enterprise_organization_builtin_role_node_ids(
+        self, enterprise_node_id: str
+    ) -> list[str]:
+        """Resolve collected owners/members roles within this enterprise only."""
+        rows = self._find_all_objects(
+            f"""SELECT DISTINCT r.org_node_id, r.name
+                FROM {self.schema}.org_roles r
+                JOIN {self.schema}.organizations o ON o.node_id = r.org_node_id
+                JOIN {self.schema}.enterprise_organizations eo ON eo.id = o.node_id
+                WHERE eo.enterprise_node_id = ?
+                    AND r.type = 'default' AND r.name IN ('owners', 'members')
+                    AND o.database_id IS NOT NULL""",
+            [enterprise_node_id],
+        )
+        return [
+            node_id
+            for org_node_id, name in rows
+            if (node_id := self.org_role_node_id(org_node_id, name)) is not None
+        ]
+
+    @lru_cache
     def is_tenant_organization_node_id(self, node_id: str) -> bool:
         """Return whether an organization belongs to the collected tenant."""
         collected_org_id = self._find_single_object(

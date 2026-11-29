@@ -113,6 +113,13 @@ class GHEnterpriseRoleProperties(GHNodeProperties):
     edges=[
         EdgeDef(
             start=nk.ENTERPRISE_ROLE,
+            end=nk.ORG_ROLE,
+            kind=ek.CAN_ASSIGN_SELF,
+            description="Enterprise owners can assign themselves an organization owners or members role",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.ENTERPRISE_ROLE,
             end=nk.ENTERPRISE,
             kind=ek.CAN_ACCESS,
             description="Role has access scope to its parent enterprise",
@@ -379,6 +386,16 @@ class EnterpriseRole(BaseAsset):
             account_node_id=self.enterprise_node_id,
             account_type="Enterprise",
         )
+        if self.source == "Default" and self.name == "owners":
+            for target_id in self._lookup.enterprise_organization_builtin_role_node_ids(
+                self.enterprise_node_id
+            ):
+                yield Edge(
+                    kind=ek.CAN_ASSIGN_SELF,
+                    start=EdgePath(value=self.node_id, match_by="id"),
+                    end=EdgePath(value=target_id, match_by="id"),
+                    properties=EdgeProperties(traversable=True),
+                )
         yield Edge(
             kind=ek.CAN_ACCESS,
             start=EdgePath(value=self.node_id, match_by="id"),
