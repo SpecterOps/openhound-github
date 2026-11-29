@@ -83,12 +83,16 @@ class GithubLookup(LookupManager):
         )
 
     @lru_cache
-    def org_role_node_id(self, org_node_id: str, role_name: str) -> str | None:
+    def org_role_node_id(
+        self, org_node_id: str, role_name: str, *, builtin_only: bool = False
+    ) -> str | None:
+        """Resolve a role, optionally requiring an existing built-in definition."""
+        type_filter = " AND type = 'default'" if builtin_only else ""
         row = self._find_single_row(
-            f"SELECT id, type FROM {self.schema}.org_roles WHERE org_node_id = ? AND name = ?",
+            f"SELECT id, type FROM {self.schema}.org_roles WHERE org_node_id = ? AND name = ?{type_filter}",
             [org_node_id, role_name],
         )
-        if row is None and role_name not in {"owners", "members"}:
+        if row is None and (builtin_only or role_name not in {"owners", "members"}):
             return None
         builtin = row[1] == "default" if row is not None else True
         key = role_name if builtin else int(row[0])
@@ -248,7 +252,9 @@ class GithubLookup(LookupManager):
         return [
             node_id
             for org_node_id, name in rows
-            if (node_id := self.org_role_node_id(org_node_id, name)) is not None
+            if (
+                node_id := self.org_role_node_id(org_node_id, name, builtin_only=True)
+            ) is not None
         ]
 
     @lru_cache

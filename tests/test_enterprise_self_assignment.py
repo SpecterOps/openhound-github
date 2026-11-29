@@ -124,6 +124,35 @@ def test_missing_hierarchy_emits_no_self_assignment_edges(lookup):
     assert not any(edge.kind == ek.CAN_ASSIGN_SELF for edge in make_role(lookup).edges)
 
 
+@pytest.mark.parametrize("custom_first", [True, False])
+def test_same_named_custom_roles_cannot_replace_builtin_targets(lookup, custom_first):
+    defaults = [("O_1", 1, "owners", "default"), ("O_1", 2, "members", "default")]
+    customs = [("O_1", 101, "owners", "custom"), ("O_1", 102, "members", "custom")]
+    lookup.client.execute("DELETE FROM inventory.org_roles WHERE org_node_id = 'O_1'")
+    lookup.client.executemany(
+        "INSERT INTO inventory.org_roles VALUES (?, ?, ?, ?)",
+        customs + defaults if custom_first else defaults + customs,
+    )
+    targets = {
+        edge.end.value
+        for edge in make_role(lookup).edges
+        if edge.kind == ek.CAN_ASSIGN_SELF
+    }
+    for name, custom_id in [("owners", 101), ("members", 102)]:
+        assert role_node_id("organization", 1, name, builtin=True) in targets
+        assert role_node_id("organization", 1, custom_id, builtin=False) not in targets
+
+
+def test_builtin_only_lookup_requires_same_organization_definition(lookup):
+    # Other organizations have built-ins; this one has only same-named customs.
+    assert lookup.org_role_node_id("O_custom", "owners") == role_node_id(
+        "organization", 5, 42, builtin=False
+    )
+    assert lookup.org_role_node_id("O_custom", "owners", builtin_only=True) is None
+    assert lookup.org_role_node_id("O_custom", "members", builtin_only=True) is None
+    assert lookup.org_role_node_id("O_partial", "members", builtin_only=True) is None
+
+
 def test_schema_exposes_capability_without_counting_it_as_membership():
     schema = json.loads(
         (Path(__file__).parents[1] / "extension/schema.json").read_text()
