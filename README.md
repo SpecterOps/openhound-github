@@ -238,6 +238,18 @@ extension schema to display these capabilities and their entity panels.
 
 ### Role permission catalog
 
+Custom organization role management is unified across roles and credentials.
+`GH_WriteOrganizationCustomOrgRole` is derived from normalized
+`permissions_organization` properties for organization roles, App installations,
+and fine-grained PATs; classic PATs use their existing `admin:org` scope. PATs
+also require owner authority resolved from collected assignments and normalized
+role permissions, independently of emitted edges. Suspended installations,
+expired tokens, inactive classic PATs, pending requests, and unresolved owner
+authority do not receive this capability. Classic PATs are restricted to their
+recorded authorized organizations. Re-run preprocessing/conversion and import
+the updated schema; recollection is needed only if required grant or assignment
+evidence is absent.
+
 The collector reads `/orgs/{org}/organization-fine-grained-permissions` and
 `/orgs/{org}/repository-fine-grained-permissions` with each organization's
 configured client. The `organization_fine_grained_permissions` and

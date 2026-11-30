@@ -12,7 +12,10 @@ from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
 from openhound_github.role_ids import role_node_id
-from openhound_github.models.role_permissions import role_permission_properties
+from openhound_github.models.organization_role_management import (
+    organization_role_permission_properties,
+    custom_org_role_write_edges,
+)
 from openhound_github.models.scope import (
     ALL_REPOSITORIES_SCOPE,
     REPOSITORY_SCOPE_TYPE,
@@ -63,7 +66,6 @@ _ORG_PERMISSION_EDGES: dict[str, tuple[str, bool]] = {
         "GH_WriteOrganizationActionsVariables",
         False,
     ),
-    "write_organization_custom_org_role": ("GH_WriteOrganizationCustomOrgRole", True),
     "write_organization_custom_repo_role": (
         "GH_WriteOrganizationCustomRepoRole",
         False,
@@ -120,6 +122,13 @@ class GHOrgRoleProperties(GHNodeProperties):
         properties=GHOrgRoleProperties,
     ),
     edges=[
+        EdgeDef(
+            start=nk.ORG_ROLE,
+            end=nk.ORGANIZATION,
+            kind=ek.WRITE_ORGANIZATION_CUSTOM_ORG_ROLE,
+            description="Role permissions allow managing custom organization role definitions",
+            traversable=True,
+        ),
         EdgeDef(
             start=nk.ORG_ROLE,
             end=nk.ORGANIZATION,
@@ -281,14 +290,12 @@ class OrgRole(BaseAsset):
 
     @property
     def _permission_properties(self):
-        targets, owner_permissions = self._lookup.role_permission_catalog(self.org_login)
-        return role_permission_properties(
-            self.name,
-            "Organization",
-            self.permissions if "permissions" in self.model_fields_set else None,
+        return organization_role_permission_properties(
+            self._lookup,
+            name=self.name,
+            org_login=self.org_login,
+            permissions=self.permissions if "permissions" in self.model_fields_set else None,
             synthesized=self.type == "default" and self.source in {None, "Default"},
-            permission_targets=targets,
-            organization_owner_permissions=owner_permissions,
         )
 
     @property
@@ -470,6 +477,14 @@ class OrgRole(BaseAsset):
         yield from self._members_edge
         yield from self._can_create_repos_edge
         yield from self._custom_edges
+        yield from custom_org_role_write_edges(
+            principal_node_id=self.node_id,
+            org_node_id=self.org_node_id,
+            grants=self._permission_properties["permissions_organization"],
+            permission_model="role",
+            active=True,
+            authorized=True,
+        )
         is_predefined = self.source == "Predefined" or (
             self.type == "default" and self.source in {None, "Default"}
         )

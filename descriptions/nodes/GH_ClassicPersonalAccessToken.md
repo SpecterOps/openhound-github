@@ -4,6 +4,11 @@
 
 A classic personal access token found in the enterprise credential inventory.
 
+An active, unexpired classic PAT with `admin:org` receives
+GH_WriteOrganizationCustomOrgRole only for recorded authorized organizations
+where its owner has the underlying authority. Owner authority is evaluated from
+collected assignments and normalized role permissions; scope alone is insufficient.
+
 ## Properties
 
 | Property | Type | Description |
