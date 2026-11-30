@@ -10,6 +10,11 @@ Custom organization role management is derived from normalized
 `permissions_organization` and emits GH_WriteOrganizationCustomOrgRole to the
 organization, including when the permission comes from a collected owner baseline.
 
+Built-in owners and members roles can receive incoming GH_CanAssignSelf edges
+from their enterprise's built-in owners role. Those edges represent the ability
+to change one's own organization affiliation, and do not add existing or
+effective members to this role.
+
 ## Properties
 
 | Property | Type | Description |

@@ -15,6 +15,8 @@ HAS_MEMBER = "GH_HasMember"
 HAS_ROLE = "GH_HasRole"
 HAS_BASE_ROLE = "GH_HasBaseRole"
 WRITE_ORGANIZATION_CUSTOM_ORG_ROLE = "GH_WriteOrganizationCustomOrgRole"
+
+CAN_ASSIGN_SELF = "GH_CanAssignSelf"
 HAS_RUNNER = "GH_HasRunner"
 ADD_MEMBER = "GH_AddMember"
 MEMBER_OF = "GH_MemberOf"
