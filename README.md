@@ -236,6 +236,19 @@ permission arrays and a legacy `type=custom` label. Per-App manager assignments
 are not yet enumerated. Re-run preprocessing and conversion, then reimport the
 extension schema to display these capabilities and their entity panels.
 
+### Enterprise owner organization affiliation
+
+The built-in enterprise owners role receives traversable `GH_CanAssignSelf`
+edges to collected built-in owners and members roles of organizations within
+that enterprise. Holders can change their own organization affiliation to either
+role; switching to unaffiliated status removes access and emits no capability
+edge. These edges represent potential role assignment, not existing membership
+or a temporary authentication session. Custom roles are excluded, including
+custom roles named `owners` or `members`. Organization stubs without collected
+role definitions are omitted to avoid dangling edges. Re-run preprocessing and
+conversion and reimport the extension schema; no recollection is required when
+the enterprise hierarchy and organization roles are already available.
+
 ### Role permission catalog
 
 The collector reads `/orgs/{org}/organization-fine-grained-permissions` and
