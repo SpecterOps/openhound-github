@@ -515,6 +515,11 @@ def ensure_app_installation_input_tables(
             "permissions": "JSON",
             "collection_complete": "BOOLEAN",
         },
+        "pat_repo_access": {
+            "pat_id": "BIGINT",
+            "node_id": "VARCHAR",
+            "org_login": "VARCHAR",
+        },
         "app_owners": {
             "node_id": "VARCHAR",
             "type": "VARCHAR",
