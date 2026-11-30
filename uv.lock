@@ -961,7 +961,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "joserfc", specifier = ">=1.6.5" },
-    { name = "msgpack", specifier = ">=1.1.2" },
+    { name = "msgpack", specifier = ">=1.2.4" },
     { name = "requests", specifier = ">=2.33.0" },
 ]
 

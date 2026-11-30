@@ -43,6 +43,9 @@ from openhound_github.resources.app_helpers import (
     migrate_app_context_schema,
 )
 from openhound_github.models.app_owner import AppOwner
+from openhound_github.models.role_permission_catalog import (
+    RolePermissionCatalog, RolePermissionDefinition,
+)
 from openhound_github.resources.branch_protection_helpers import (
     ALLOWANCE_FIELDS,
     recover_branch_allowances,
@@ -172,7 +175,7 @@ class RepositoryRoleCache:
 
 def _client_for_org(ctx: SourceContext, org_login: str) -> RESTClient:
     for org in ctx.organizations:
-        if org.org_name == org_login:
+        if org.org_name.casefold() == org_login.casefold():
             return org.client
     return ctx.client
 
@@ -181,7 +184,7 @@ def _graphql_client_for_org(
     ctx: SourceContext, org_login: str
 ) -> tuple[RESTClient, str]:
     for org in ctx.organizations:
-        if org.org_name == org_login:
+        if org.org_name.casefold() == org_login.casefold():
             return graphql_client_and_path(org.client, org.graphql_client)
     return graphql_client_and_path(ctx.client, ctx.graphql_client)
 
@@ -543,6 +546,69 @@ def organizations(ctx: SourceContext):
                 extra={"resource": "organizations", "phase": "resource_iteration"},
             )
             continue
+
+
+def _role_permission_catalog(
+    org: Organization, ctx: SourceContext, resource: str, endpoint: str
+):
+    permissions = []
+    complete = True
+    try:
+        client = _client_for_org(ctx, org.login)
+        for page in client.paginate(
+            f"/orgs/{quote(org.login, safe='')}/{endpoint}", params={"per_page": 100}
+        ):
+            for item in page:
+                permissions.append(
+                    RolePermissionDefinition.model_validate(item).model_dump()
+                )
+    except Exception as exc:
+        complete = False
+        logger.error(
+            "Error in resource %r processing organization %r: permission catalog is incomplete: %s",
+            resource,
+            org.login,
+            exc,
+            extra={
+                "resource": resource,
+                "phase": "resource_iteration",
+                "org_login": org.login,
+            },
+        )
+    # A status record distinguishes an unavailable catalog from a successful empty one.
+    yield {
+        "org_login": org.login,
+        "permissions": permissions,
+        "collection_complete": complete,
+    }
+
+
+@app.transformer(
+    name="organization_fine_grained_permissions",
+    columns=RolePermissionCatalog,
+    parallelized=True,
+)
+def organization_fine_grained_permissions(org: Organization, ctx: SourceContext):
+    yield from _role_permission_catalog(
+        org,
+        ctx,
+        "organization_fine_grained_permissions",
+        "organization-fine-grained-permissions",
+    )
+
+
+@app.transformer(
+    name="repository_fine_grained_permissions",
+    columns=RolePermissionCatalog,
+    parallelized=True,
+)
+def repository_fine_grained_permissions(org: Organization, ctx: SourceContext):
+    yield from _role_permission_catalog(
+        org,
+        ctx,
+        "repository_fine_grained_permissions",
+        "repository-fine-grained-permissions",
+    )
 
 
 @app.transformer(name="org_roles", columns=OrgRole, parallelized=True)
@@ -2706,6 +2772,8 @@ def organization_resources(ctx: SourceContext):
     return (
         org_resource,
         scopes_resource,
+        org_resource | organization_fine_grained_permissions(ctx),
+        org_resource | repository_fine_grained_permissions(ctx),
         org_resource | roles_resource,
         org_resource | roles_resource | org_role_teams(ctx),
         org_resource | roles_resource | org_role_members(ctx),
