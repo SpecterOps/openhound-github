@@ -682,7 +682,7 @@ def test_credential_composition_explains_grants_scope_and_owner(lookup, kind):
             assert "GH_AuthorizedForOrganization" in query
             assert "'security_events' IN credential.scopes" in query
             assert "'public_repo' IN credential.scopes" in query
-            assert "repo.private = false" in query
+            assert "alert.repository_private = false" in query
         else:
             assert "secret_scanning_alerts:read" in query
             assert "credential.token_expired = false" in query
@@ -776,7 +776,10 @@ def test_classic_org_grant_composition_survives_uncollected_repository(lookup, s
     assert "OPTIONAL MATCH repository=" in query
     assert "GH_AuthorizedForOrganization" in query
     assert "manage_security_products" in query
-    assert "'public_repo' IN credential.scopes AND (repo.private = false" in query
+    assert (
+        "'public_repo' IN credential.scopes AND alert.repository_private = false"
+        in query
+    )
     # A bare mandatory repository path would remove the org-grant evidence.
     assert "\nMATCH repository=" not in query
 
@@ -895,3 +898,94 @@ def test_token_composition_rechecks_earliest_expiration(lookup, kind, reason):
         query = credential_composition_query(item, node_kind, target, "U_3", reason)
         assert (NOW - timedelta(days=1)).isoformat() in query
         assert edges(item) == []
+
+
+def test_public_only_composition_uses_alert_visibility_without_repository_node(lookup):
+    lookup.client.execute("DELETE FROM github.repositories WHERE node_id = 'R_2'")
+    row = alert_row("R_2", private=False)
+    alert = SecretScanningAlert.model_validate(row)
+    alert._lookup = lookup
+    assert alert.as_node.properties.repository_private is False
+    (edge,) = edges(credential(lookup, "classic", owner_id=1, scopes=["public_repo"]))
+    assert edge.end.value == alert.node_id
+    query = edge.properties.query_composition
+    assert (
+        "'public_repo' IN credential.scopes AND alert.repository_private = false"
+        in query
+    )
+    assert "GH_AuthorizedForOrganization" in query
+    assert "manage_security_products" in query
+    assert "\nMATCH repository=" not in query
+    assert "repo.private" not in query and "repo.visibility" not in query
+
+
+@pytest.mark.parametrize("flags", [(False, True), (True, False)])
+def test_alert_export_uses_reconciled_private_flag_for_each_copy(lookup, flags):
+    lookup.client.execute("DELETE FROM github.secret_scanning_alerts")
+    rows = [alert_row("R_2", private=flag) for flag in flags]
+    for row in rows:
+        insert(lookup.client, "secret_scanning_alerts", row)
+    for row in rows:
+        alert = SecretScanningAlert.model_validate(row)
+        alert._lookup = lookup
+        assert alert.as_node.properties.repository_private is True
+    assert (
+        targets(credential(lookup, "classic", owner_id=1, scopes=["public_repo"]))
+        == set()
+    )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "owners",
+    [
+        (("O_1", "Organization", "Acme"), ("O_2", "Organization", "Other")),
+        (("O_1", "Organization", "Acme"), ("U_3", "User", "enterprise")),
+        (("U_3", "User", "enterprise"), ("U_4", "User", "enterprise")),
+    ],
+)
+def test_conflicting_alert_ownership_never_depends_on_record_order(
+    lookup, reverse, owners
+):
+    lookup.client.execute("DELETE FROM github.repositories WHERE node_id='R_1'")
+    lookup.client.execute("DELETE FROM github.secret_scanning_alerts")
+    rows = [alert_row("R_1", org, True, owner, typ) for owner, typ, org in owners]
+    if reverse:
+        rows.reverse()
+    # The third copy must not restore a previously disputed authority scope.
+    for row in [*rows, rows[0]]:
+        insert(lookup.client, "secret_scanning_alerts", row)
+    assert lookup.secret_scanning_access().alerts == []
+    assert targets(credential(lookup, "classic", owner_id=1)) == set()
+    assert (
+        targets(
+            credential(
+                lookup,
+                "classic",
+                enterprise_authorized=True,
+                authorized_organizations=[],
+            )
+        )
+        == set()
+    )
+    for row in rows:
+        alert = SecretScanningAlert.model_validate(row)
+        alert._lookup = lookup
+        assert alert.as_node is None
+        assert list(alert.edges) == []
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_known_repository_resolves_conflicting_alert_owner(lookup, reverse):
+    lookup.client.execute("DELETE FROM github.secret_scanning_alerts")
+    valid = alert_row("R_1", "Acme", True, "O_1")
+    invalid = alert_row("R_1", "Other", True, "O_2")
+    for row in [invalid, valid] if reverse else [valid, invalid]:
+        insert(lookup.client, "secret_scanning_alerts", row)
+    (target,) = lookup.secret_scanning_access().alerts
+    assert target.org_id == "O_1"
+    assert targets(credential(lookup, "classic", owner_id=1)) == {ssa_id(1, 1)}
+    alert = SecretScanningAlert.model_validate(invalid)
+    alert._lookup = lookup
+    assert alert.as_node is None
+    assert list(alert.edges) == []

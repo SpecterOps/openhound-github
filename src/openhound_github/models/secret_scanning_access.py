@@ -131,19 +131,50 @@ class SecretScanningAccess:
             owner,
         )
 
+    @staticmethod
+    def _authority_scope(target):
+        owner = (
+            ("Organization", target.org_id)
+            if target.org_id is not None
+            else (target.owner.get("type"), target.owner.get("node_id"))
+        )
+        return target.repo_id, owner
+
     @cached_property
-    def alerts(self):
+    def _alert_targets(self):
         targets = {}
         for row in self.rows("secret_scanning_alerts"):
             target = self.alert_target(
                 row["number"], row.get("repository"), row.get("org_login")
             )
-            if target:
-                previous = targets.setdefault(target.node_id, target)
-                if previous.private != target.private:
-                    # Never let record order promote conflicting evidence to public.
-                    previous.private = True
-        return list(targets.values())
+            if target is None:
+                continue
+            if target.node_id not in targets:
+                targets[target.node_id] = target
+                continue
+            previous = targets[target.node_id]
+            if previous is None:
+                continue  # An unresolved conflict cannot be undone by another copy.
+            if self._authority_scope(previous) != self._authority_scope(target):
+                targets[target.node_id] = None
+                logger.warning(
+                    "Skipping secret-scanning alert with conflicting ownership"
+                )
+            elif previous.private != target.private:
+                # Never let record order promote conflicting evidence to public.
+                previous.private = True
+        return targets
+
+    @cached_property
+    def alerts(self):
+        return [target for target in self._alert_targets.values() if target is not None]
+
+    def target_for_alert(self, number, repository, org_login):
+        """Share reconciled visibility and authority with alert node/edge export."""
+        target = self.alert_target(number, repository, org_login)
+        if target is None:
+            return None
+        return self._alert_targets.get(target.node_id, target)
 
     @lru_cache
     def organization_repositories(self, org_id):
@@ -566,12 +597,11 @@ def credential_composition_query(credential, kind, target, owner_id, reason):
     if reason == "classic_scope_and_owner_authority":
         org_id = _cypher_string(target.org_id)
         repository_match = ""
-        public_scope = ""
+        public_scope = " OR ('public_repo' IN credential.scopes AND alert.repository_private = false)"
         repository_return = ""
         if target.repo_id:
             repo_id = _cypher_string(target.repo_id)
             repository_match = f"OPTIONAL MATCH repository=(repo:GH_Repository {{node_id:{repo_id}}})-[:GH_Contains]->(alert)\n"
-            public_scope = " OR ('public_repo' IN credential.scopes AND (repo.private = false OR repo.visibility IN ['public', 'PUBLIC']))"
             repository_return = ", repository"
         authority, predicate = _owner_authority_composition(target)
         return (

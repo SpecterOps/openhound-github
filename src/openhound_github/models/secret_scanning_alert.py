@@ -54,6 +54,7 @@ class GHSecretScanningAlertProperties(GHNodeProperties):
 
     alert_id: int | None = None
     repository_name: str | None = None
+    repository_private: bool | None = None
     secret_type: str | None = None
     secret_type_display_name: str | None = None
     validity: str | None = None
@@ -77,7 +78,11 @@ class GHSecretScanningAlertProperties(GHNodeProperties):
                 description="Credential grants and applicable owner authority permit reading this alert",
                 traversable=True,
             )
-            for kind in (nk.APP_INSTALLATION, nk.PERSONAL_ACCESS_TOKEN, nk.CLASSIC_PERSONAL_ACCESS_TOKEN)
+            for kind in (
+                nk.APP_INSTALLATION,
+                nk.PERSONAL_ACCESS_TOKEN,
+                nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
+            )
         ],
         EdgeDef(
             start=nk.ORGANIZATION,
@@ -160,6 +165,16 @@ class SecretScanningAlert(BaseAsset):
         aid = self.node_id
         if aid is None:
             return None
+        target = None
+        lookup = getattr(self, "_lookup", None)
+        if lookup is not None:
+            target = lookup.secret_scanning_access().target_for_alert(
+                self.number,
+                self.repository.model_dump() if self.repository else None,
+                self.org_login,
+            )
+            if target is None:
+                return None
         repo_name = self.repository.name if self.repository else self.org_login
         label = self.secret_type or "secret alert"
         return GHNode(
@@ -171,6 +186,9 @@ class SecretScanningAlert(BaseAsset):
                 alert_id=self.number,
                 environmentid=self.org_node_id,
                 repository_name=self.repository.name if self.repository else "",
+                repository_private=target.private
+                if target
+                else self.repository.private,
                 secret_type=self.secret_type,
                 secret_type_display_name=self.secret_type_display_name,
                 validity=self.validity,
@@ -211,10 +229,14 @@ class SecretScanningAlert(BaseAsset):
     def edges(self):
         if self.node_id is None:
             return
+        access = self._lookup.secret_scanning_access()
+        target = access.target_for_alert(
+            self.number,
+            self.repository.model_dump() if self.repository else None,
+            self.org_login,
+        )
+        if target is None:
+            return
         yield from self._contains_edges
         yield from self._valid_token_edge
-        access = self._lookup.secret_scanning_access()
-        target = access.alert_target(
-            self.number, self.repository.model_dump() if self.repository else None, self.org_login
-        )
         yield from access.role_edges(target)

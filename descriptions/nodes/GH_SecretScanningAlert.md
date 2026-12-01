@@ -27,6 +27,7 @@ to the permission properties and access scopes, not legacy permission edges.
 | `last_seen` | `datetime` | The timestamp when this node was last observed during collection. |
 | `node_id` | `string` | Collector-generated SSA MessagePack identity scoped to the repository database ID. |
 | `alert_id` | `integer` | Repository-local secret-scanning alert number returned by GitHub. |
+| `repository_private` | `boolean` | Reconciled repository visibility from collected alert and repository evidence. Conflicting visibility is private; unknown visibility does not satisfy public-only token scope. |
 | `repository_name` | `string` | The name of the repository where the secret was detected. |
 | `secret_type` | `string` | The type of secret detected (e.g., `github_personal_access_token`, `aws_access_key_id`). |
 | `secret_type_display_name` | `string` | A human-readable name for the secret type. |

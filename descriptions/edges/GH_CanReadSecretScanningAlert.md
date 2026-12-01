@@ -14,7 +14,8 @@ in `permissions_repository` can read alerts only in the repository set represent
 by their GH_CanAccess / GH_Scope relationships. Repository roles target one
 repository; organization repository permissions apply across that organization.
 Scope resolution reads the corresponding collected metadata, independently of
-graph generation order.
+graph generation order. Alert IDs with conflicting ownership that repository
+inventory cannot resolve are omitted from inference and graph export.
 
 Predefined owners and Security Manager roles export the verified organization
 security baseline even when an API permission list is empty. Security Manager
@@ -35,6 +36,8 @@ scope. Repository base-role inheritance remains represented by role relationship
   security authority and scoped repository alert authority are alternative paths.
 - Classic PATs require `repo` or `security_events`, or `public_repo` for public
   repositories only, and owner authority in recorded authorized organizations.
+  Public-only explanations use the alert’s reconciled `repository_private`
+  property, so a separately imported repository node is not required.
   The GHES 3.14 enterprise-list path additionally requires recorded enterprise
   authorization and membership, with organization results limited to predefined
   owner/Security Manager authority. Confirmed personally owned collected alerts
