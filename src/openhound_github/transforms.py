@@ -530,6 +530,7 @@ def ensure_app_installation_input_tables(
         },
         "app_installations": {
             "id": "BIGINT",
+            "account": "JSON",
             "app_slug": "VARCHAR",
             "target_type": "VARCHAR",
             "repository_selection": "VARCHAR",

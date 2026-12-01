@@ -1,3 +1,4 @@
+from openhound_github.app_installation_ids import app_installation_node_id
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -118,6 +119,10 @@ def test_selected_repository_id_resolves_to_access_edge():
     connection.execute(
         "INSERT INTO github.repositories VALUES ('R_1', 101, 'example-org'), ('R_2', 101, 'other-org')"
     )
+    connection.execute(
+        "CREATE TABLE github.organizations (login VARCHAR, database_id BIGINT)"
+    )
+    connection.execute("INSERT INTO github.organizations VALUES ('example-org', 101)")
     access = AppInstallationRepoAccess(
         installation_node_id="GH_AppInstallation_42",
         repository_database_id=101,
@@ -128,6 +133,6 @@ def test_selected_repository_id_resolves_to_access_edge():
     edges = access.edges
 
     assert len(edges) == 1
-    assert edges[0].start.value == "GH_AppInstallation_42"
+    assert edges[0].start.value == app_installation_node_id(42, "Organization", 101)
     assert edges[0].end.value == "R_1"
     assert edges[0].properties.traversable is False

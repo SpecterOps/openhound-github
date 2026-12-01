@@ -1,3 +1,4 @@
+from openhound_github.app_installation_ids import app_installation_node_id
 import gzip
 import json
 from threading import Lock
@@ -120,9 +121,9 @@ def test_enterprise_installation_links_parent_without_repository_access():
     installation._lookup.app_node_id.return_value = "APP_7"
     edges = list(installation.edges)
     assert [(e.kind, e.start.value, e.end.value) for e in edges] == [
-        ("GH_Contains", "E_1", "GH_AppInstallation_42"),
-        ("GH_InstalledAs", "APP_7", "GH_AppInstallation_42"),
-        ("GH_CanAccess", "GH_AppInstallation_42", "E_1"),
+        ("GH_Contains", "E_1", app_installation_node_id(42, "Enterprise", 1)),
+        ("GH_InstalledAs", "APP_7", app_installation_node_id(42, "Enterprise", 1)),
+        ("GH_CanAccess", app_installation_node_id(42, "Enterprise", 1), "E_1"),
     ]
     assert edges[0].properties.traversable is False
     assert edges[1].properties.traversable is True
@@ -457,3 +458,38 @@ def test_resources_store_enterprise_and_org_records_in_shared_tables(
         installation._lookup = lookup
         assert list(installation._app_edges)[0].start.value == "APP_7"
     connection.close()
+
+
+def test_installation_identity_uses_target_account_not_app_owner():
+    enterprise = AppInstallation(**_payload())
+    organization = AppInstallation(**{**_payload(), "target_type": "Organization"})
+    assert enterprise.id == organization.id == 42
+    assert enterprise.node_id == app_installation_node_id(42, "Enterprise", 1)
+    assert organization.node_id == app_installation_node_id(42, "Organization", 1)
+    assert enterprise.node_id != organization.node_id
+    assert enterprise.as_node.properties.id == 42
+    assert enterprise.as_node.properties.node_id == enterprise.node_id
+
+
+@pytest.mark.parametrize("target_type", ["Organization", "Enterprise"])
+def test_installation_identity_can_use_collected_target_database_id(target_type):
+    model = AppInstallation(
+        **{
+            **_payload(),
+            "account": None,
+            "target_type": target_type,
+            "environment_slug": "acme",
+            "enterprise_node_id": "E_1",
+        }
+    )
+    model._lookup = MagicMock()
+    model._lookup.org_database_id_for_login.return_value = 101
+    model._lookup.role_parent_database_id.return_value = 101
+    assert model.node_id == app_installation_node_id(42, target_type, 101)
+
+
+def test_missing_installation_target_identity_skips_node_and_edges(caplog):
+    model = AppInstallation(**{**_payload(), "account": None})
+    assert model.as_node is None
+    assert list(model.edges) == []
+    assert "missing or invalid target identity" in caplog.text

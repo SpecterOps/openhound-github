@@ -1,3 +1,4 @@
+from openhound_github.app_installation_ids import app_installation_node_id
 from unittest.mock import Mock
 
 import duckdb
@@ -159,6 +160,10 @@ def test_app_exception_edges_resolve_only_installations_with_access(
         con.execute("CREATE SCHEMA github")
         ensure_app_installation_input_tables(con)
         con.execute(
+            "CREATE TABLE github.organizations (login VARCHAR, database_id BIGINT)"
+        )
+        con.execute("INSERT INTO github.organizations VALUES ('acme', 101)")
+        con.execute(
             "INSERT INTO github.repositories (node_id, database_id, org_login) "
             "VALUES ('REPO_1', 101, 'acme')"
         )
@@ -196,7 +201,8 @@ def test_app_exception_edges_resolve_only_installations_with_access(
     )
     assert len(exceptions) == (2 if expected else 0)
     assert all(
-        e.start.value == "GH_AppInstallation_42" and e.end.value == "RULE_1"
+        e.start.value == app_installation_node_id(42, "Organization", 101)
+        and e.end.value == "RULE_1"
         for e in exceptions
     )
     assert all(e.properties.traversable is False for e in exceptions)

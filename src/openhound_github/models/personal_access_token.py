@@ -15,6 +15,7 @@ from openhound_github.models.permissions import split_permission_groups
 from openhound_github.models.pat_access import pat_access_edges
 from openhound_github.models.branch_creation import branch_creation_edges
 from openhound_github.pat_ids import collected_pat_node_id
+from openhound_github.models.secret_scanning_access import credential_alert_edges
 from openhound_github.models.organization_role_management import (
     custom_org_role_write_edges,
     has_custom_org_role_write,
@@ -307,3 +308,4 @@ class PersonalAccessToken(BaseAsset):
         yield from self._owner_edge
         yield from self._can_create_branch_edges
         yield from self._custom_org_role_write_edges
+        yield from credential_alert_edges(self._lookup, self, nk.PERSONAL_ACCESS_TOKEN)

@@ -251,6 +251,40 @@ the enterprise hierarchy and organization roles are already available.
 
 ### Role permission catalog
 
+Secret-scanning read capabilities use normalized permission properties and
+collected repository scopes. `manage_security_products` grants organization-wide
+alert access; `view_secret_scanning_alerts` grants repository-scoped access.
+Predefined owners and Security Manager roles expose the verified security
+baseline in their properties, even when raw API grants are empty. App
+installations and fine-grained PATs require `secret_scanning_alerts:read` or
+`:write` in `permissions_repository` and repository access; PATs also require the
+owner's underlying authority. Classic tokens use their scopes and owner authority,
+with public-only and enterprise-list restrictions evaluated separately. Re-run
+preprocessing/conversion and update the extension schema. Existing alert
+collections can be reused; missing permissions, assignments, repository grants,
+or enterprise evidence require collection of those resources. No alert-update
+capability is added. Every alert-reading edge is traversable and composed, with
+a composition query showing grants, scope, and applicable owner or enterprise
+authority without relying on the computed alert-reading edge.
+
+App installation IDs use `AI_` plus unpadded URL-safe Base64 of MessagePack
+`[1, target_type, target_database_id, installation_id]`. The target is the
+installation’s organization or enterprise. The numeric GitHub installation ID
+remains in `id`. Missing target identity skips the installation. These IDs do
+not establish uniqueness across independent GitHub hosts.
+Conversion accepts both legacy `GH_AppInstallation_<id>` repository grants and
+the new IDs, so existing collections can be reused. All installation references
+and composition queries use the new graph identity.
+
+Secret-scanning alert IDs use `SSA_` plus unpadded URL-safe Base64 of MessagePack
+`[1, repository_database_id, alert_id]`. The exported `alert_id` is GitHub's
+repository-local alert number. Alert nodes, containment, token-impact edges,
+reader edges, and composition queries share the same identity factory. Missing
+identity components cause the record to be skipped. Existing collections already
+contain these numbers, so preprocessing/conversion is sufficient. When importing
+the new identities, replace previously ingested alert data to avoid retaining
+the earlier string-based nodes.
+
 Custom organization role management is unified across roles and credentials.
 `GH_WriteOrganizationCustomOrgRole` is derived from normalized
 `permissions_organization` properties for organization roles, App installations,
@@ -291,7 +325,9 @@ and source checksum. Supplemental target mappings record explicit user
 classifications separately from the original definitions. It is a partial snapshot, not a complete definition of
 current GitHub permissions. Missing built-in baselines and unresolved role
 targets are tracked explicitly; collected API declarations are not automatically
-overwritten or supplemented by the snapshot.
+overwritten or supplemented by the snapshot. The verified owner/Security Manager
+security-product baseline described above is an explicit exception, independent
+of the general catalog and without changing the raw API permission list.
 
 Catalog helpers classify native actions into `permissions_repository`,
 `permissions_organization`, and `permissions_enterprise` using declared resource

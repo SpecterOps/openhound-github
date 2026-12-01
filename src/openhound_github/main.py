@@ -68,6 +68,7 @@ def preproc(ctx: PreProcContext):
         "repo_role_assignments": "repo_role_assignments",
         "branches": "branches",
         "repo_roles": "repo_roles",
+        "secret_scanning_alerts": "secret_scanning_alerts",
         "users": "users",
         "teams": "teams",
         "team_external_groups": "team_external_groups",

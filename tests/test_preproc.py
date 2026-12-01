@@ -1,3 +1,4 @@
+from openhound_github.app_installation_ids import app_installation_node_id
 import gzip
 import json
 from pathlib import Path
@@ -73,6 +74,7 @@ def test_preproc_loads_installations_and_selected_repository_grants(
             {
                 "id": 42,
                 "app_slug": "release-app",
+                "account": {"id": 101},
                 "permissions": {"contents": "write"},
                 "target_type": "Organization",
                 "repository_selection": "selected",
@@ -97,10 +99,9 @@ def test_preproc_loads_installations_and_selected_repository_grants(
 
     with duckdb.connect(str(lookup_file)) as connection:
         lookup = GithubLookup(connection)
-        assert (
-            lookup.app_installation_node_id_for_repository("release-app", "REPO_1")
-            == "GH_AppInstallation_42"
-        )
+        assert lookup.app_installation_node_id_for_repository(
+            "release-app", "REPO_1"
+        ) == app_installation_node_id(42, "Organization", 101)
         assert connection.execute(
             "SELECT json_extract_string(permissions, '$.contents') "
             "FROM github.app_installations WHERE id = 42"

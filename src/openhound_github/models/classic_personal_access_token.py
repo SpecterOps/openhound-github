@@ -10,6 +10,7 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
+from openhound_github.models.secret_scanning_access import credential_alert_edges
 from openhound_github.models.organization_role_management import (
     custom_org_role_write_edges,
     has_custom_org_role_write,
@@ -181,6 +182,7 @@ class ClassicPersonalAccessToken(BaseAsset):
                     end=EdgePath(value=org_node_id, match_by="id"),
                     properties=EdgeProperties(traversable=False),
                 )
+        yield from credential_alert_edges(self._lookup, self, nk.CLASSIC_PERSONAL_ACCESS_TOKEN)
         if (
             self.credential_state != "active" or not unexpired(self.expires_at)
             or not has_custom_org_role_write(self.scopes, "classic")

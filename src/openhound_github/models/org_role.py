@@ -296,6 +296,9 @@ class OrgRole(BaseAsset):
             org_login=self.org_login,
             permissions=self.permissions if "permissions" in self.model_fields_set else None,
             synthesized=self.type == "default" and self.source in {None, "Default"},
+            predefined=self.source == "Predefined" or (
+                self.type == "default" and self.source in {None, "Default"}
+            ),
         )
 
     @property
