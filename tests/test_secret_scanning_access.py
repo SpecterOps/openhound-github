@@ -765,3 +765,133 @@ def test_selected_installation_grant_cannot_claim_a_different_target(lookup):
         ),
     )
     assert targets(credential(lookup, "app", repository_selection="selected")) == set()
+
+
+@pytest.mark.parametrize("scope", ["repo", "security_events"])
+def test_classic_org_grant_composition_survives_uncollected_repository(lookup, scope):
+    lookup.client.execute("DELETE FROM github.repositories WHERE node_id = 'R_1'")
+    item = credential(lookup, "classic", owner_id=1, scopes=[scope])
+    edge = next(e for e in edges(item) if e.end.value == ssa_id(1, 1))
+    query = edge.properties.query_composition
+    assert "OPTIONAL MATCH repository=" in query
+    assert "GH_AuthorizedForOrganization" in query
+    assert "manage_security_products" in query
+    assert "'public_repo' IN credential.scopes AND (repo.private = false" in query
+    # A bare mandatory repository path would remove the org-grant evidence.
+    assert "\nMATCH repository=" not in query
+
+
+def test_public_only_classic_scope_still_needs_positive_public_evidence(lookup):
+    lookup.client.execute("DELETE FROM github.repositories")
+    lookup.client.execute(
+        "UPDATE github.secret_scanning_alerts SET repository = json_merge_patch(repository, '{\"private\":null}')"
+    )
+    assert (
+        targets(credential(lookup, "classic", owner_id=1, scopes=["public_repo"]))
+        == set()
+    )
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        (False, True),
+        (True, False),
+        (False, False),
+        (True, True),
+        (None, None),
+        (False, None),
+        (None, False),
+    ],
+)
+def test_conflicting_duplicate_visibility_is_private_in_any_order(lookup, flags):
+    lookup.client.execute("DELETE FROM github.secret_scanning_alerts")
+    lookup.client.execute("DELETE FROM github.repositories")
+    for flag in flags:
+        insert(lookup.client, "secret_scanning_alerts", alert_row("R_2", private=flag))
+    access = lookup.secret_scanning_access()
+    (target,) = access.alerts
+    expected = flags[0] if flags[0] == flags[1] else True
+    assert target.private is expected
+    public_targets = targets(
+        credential(lookup, "classic", owner_id=1, scopes=["public_repo"])
+    )
+    assert public_targets == ({ssa_id(2, 1)} if expected is False else set())
+    # Broad scopes still work for the same org-wide owner authority.
+    assert targets(
+        credential(lookup, "classic", owner_id=1, scopes=["security_events"])
+    ) == {ssa_id(2, 1)}
+
+
+@pytest.mark.parametrize("kind", ["fine", "classic"])
+@pytest.mark.parametrize("canonical_assignment", [True, False])
+def test_pat_owner_native_enterprise_team_grants_only_assigned_repositories(
+    lookup, kind, canonical_assignment
+):
+    lookup.client.execute("DELETE FROM github.repo_role_assignments")
+    lookup.client.execute(
+        "ALTER TABLE github.repo_role_assignments ADD COLUMN enterprise_node_id VARCHAR"
+    )
+    lookup.client.execute(
+        "ALTER TABLE github.repo_role_assignments ADD COLUMN enterprise_team_id BIGINT"
+    )
+    for enterprise, native in [("E_1", "ET_NATIVE_1"), ("E_2", "ET_NATIVE_2")]:
+        insert(
+            lookup.client,
+            "enterprise_teams",
+            dict(id=7, enterprise_node_id=enterprise, native_node_id=native),
+        )
+    insert(
+        lookup.client,
+        "enterprise_team_members",
+        dict(node_id="U_3", team_id=7, enterprise_node_id="E_1"),
+    )
+    # Same numeric team ID in a different enterprise must not count as membership.
+    for repo, enterprise in [("R_1", "E_1"), ("R_2", "E_2"), ("R_3", "E_2")]:
+        row = dict(
+            node_id="ET_NATIVE_1" if enterprise == "E_1" else "ET_NATIVE_2",
+            assignee_type="team",
+            repo_node_id=repo,
+            role_name="reader",
+        )
+        if not canonical_assignment:
+            row.update(
+                node_id="OLD_TEAM_REFERENCE",
+                enterprise_node_id=enterprise,
+                enterprise_team_id=7,
+            )
+        insert(lookup.client, "repo_role_assignments", row)
+    assert targets(credential(lookup, kind)) == {ssa_id(1, 1)}
+    lookup.client.execute("DELETE FROM github.enterprise_team_members")
+    lookup.secret_scanning_access.cache_clear()
+    assert targets(credential(lookup, kind)) == set()
+
+
+@pytest.mark.parametrize(
+    "kind,reason",
+    [
+        ("fine", "token_and_owner_repository_authority"),
+        ("classic", "classic_scope_and_owner_authority"),
+        ("classic", "enterprise_filtered_classic_access"),
+    ],
+)
+def test_token_composition_rechecks_earliest_expiration(lookup, kind, reason):
+    earlier = NOW + timedelta(days=1)
+    later = NOW + timedelta(days=2)
+    overrides = {"expires_at": later}
+    if kind == "fine":
+        overrides["token_expires_at"] = earlier
+    item = credential(lookup, kind, **overrides)
+    target = lookup.secret_scanning_access().alerts[0]
+    node_kind = (
+        "GH_PersonalAccessToken" if kind == "fine" else "GH_ClassicPersonalAccessToken"
+    )
+    query = credential_composition_query(item, node_kind, target, "U_3", reason)
+    expected = earlier if kind == "fine" else later
+    assert f"datetime() < datetime('{expected.isoformat()}')" in query
+    # The fine-grained token may also have an earlier naive expires_at value.
+    if kind == "fine":
+        item.expires_at = (NOW - timedelta(days=1)).replace(tzinfo=None)
+        query = credential_composition_query(item, node_kind, target, "U_3", reason)
+        assert (NOW - timedelta(days=1)).isoformat() in query
+        assert edges(item) == []

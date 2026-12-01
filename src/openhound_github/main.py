@@ -83,6 +83,7 @@ def preproc(ctx: PreProcContext):
         "app_installation_repo_access": "app_installation_repo_access",
         "enterprise": "enterprise",
         "enterprise_teams": "enterprise_teams",
+        "enterprise_team_members": "enterprise_team_members",
         "enterprise_users": "enterprise_users",
         "enterprise_organizations": "enterprise_organizations",
         "enterprise_scim_groups": "enterprise_scim_groups",

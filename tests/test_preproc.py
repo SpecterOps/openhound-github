@@ -157,3 +157,33 @@ def test_preproc_loads_branch_creation_scope_and_repository_membership(tmp_path)
             )
             == 1
         )
+
+
+def test_preproc_loads_native_enterprise_team_members(tmp_path: Path) -> None:
+    _write_resource_rows(
+        tmp_path,
+        "enterprise_teams",
+        [{"id": 7, "enterprise_node_id": "E_1", "native_node_id": "ET_NATIVE"}],
+    )
+    _write_resource_rows(
+        tmp_path,
+        "enterprise_team_members",
+        [
+            {
+                "node_id": "U_1",
+                "team_id": 7,
+                "enterprise_node_id": "E_1",
+                "enterprise_slug": "enterprise",
+            }
+        ],
+    )
+    lookup_file = tmp_path / "lookup.duckdb"
+    preproc(tmp_path, lookup_file, progress=Progress.log)
+    with duckdb.connect(str(lookup_file)) as connection:
+        assert connection.execute(
+            "SELECT node_id, team_id, enterprise_node_id FROM github.enterprise_team_members"
+        ).fetchall() == [("U_1", 7, "E_1")]
+        lookup = GithubLookup(connection)
+        assert lookup.secret_scanning_access().teams_for_user("U_1") == frozenset(
+            {"ET_NATIVE"}
+        )

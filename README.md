@@ -281,9 +281,17 @@ Secret-scanning alert IDs use `SSA_` plus unpadded URL-safe Base64 of MessagePac
 repository-local alert number. Alert nodes, containment, token-impact edges,
 reader edges, and composition queries share the same identity factory. Missing
 identity components cause the record to be skipped. Existing collections already
-contain these numbers, so preprocessing/conversion is sufficient. When importing
-the new identities, replace previously ingested alert data to avoid retaining
-the earlier string-based nodes.
+contain these numbers, so preprocessing/conversion is sufficient.
+
+Both installation and alert IDs change on upgrade. Legacy grant compatibility
+only resolves collected references; an additive import does not replace old
+nodes or their incident edges. Before upgrading, retain a recoverable graph
+backup and the prior collector/schema artifacts. Plan replacement of the old
+installation and alert nodes together with their incident edges, then import
+and validate the new graph. Deletion followed by import is not atomic and can
+leave a gap if interrupted. Downstream replacement and rollback have not been
+verified; validate the restore procedure in a test environment before a
+production replacement.
 
 Custom organization role management is unified across roles and credentials.
 `GH_WriteOrganizationCustomOrgRole` is derived from normalized

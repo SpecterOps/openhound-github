@@ -6,6 +6,7 @@ credential conversion, so evaluation is independent of graph emission order.
 
 import json
 from dataclasses import dataclass
+from datetime import timezone
 from functools import cached_property, lru_cache
 
 from openhound.core.lookup import logger
@@ -138,7 +139,10 @@ class SecretScanningAccess:
                 row["number"], row.get("repository"), row.get("org_login")
             )
             if target:
-                targets.setdefault(target.node_id, target)
+                previous = targets.setdefault(target.node_id, target)
+                if previous.private != target.private:
+                    # Never let record order promote conflicting evidence to public.
+                    previous.private = True
         return list(targets.values())
 
     @lru_cache
@@ -255,6 +259,12 @@ class SecretScanningAccess:
         teams = {
             r["team_id"] for r in self.rows("team_members") if r.get("id") == user_id
         }
+        for member in self.rows("enterprise_team_members"):
+            if member.get("node_id") != user_id:
+                continue
+            team_id = self.enterprise_team_actor_id(member)
+            if team_id:
+                teams.add(team_id)
         parents = {
             r["id"]: (r.get("parent_team") or {}).get("id") for r in self.rows("teams")
         }
@@ -265,6 +275,31 @@ class SecretScanningAccess:
                 teams.add(parent)
                 pending.append(parent)
         return frozenset(teams)
+
+    def enterprise_team_actor_id(self, row):
+        """Use the same enterprise-qualified canonical identity as assignments."""
+        if row.get("enterprise_node_id") is not None and row.get("team_id") is not None:
+            try:
+                return self.lookup.enterprise_team_node_id(
+                    row["enterprise_node_id"], row["team_id"]
+                )
+            except ValueError:
+                logger.warning("Skipping unresolved native enterprise-team identity")
+                return None
+        return None
+
+    def repository_assignment_actor_id(self, row):
+        if (
+            row.get("enterprise_node_id") is not None
+            and row.get("enterprise_team_id") is not None
+        ):
+            return self.enterprise_team_actor_id(
+                {
+                    "enterprise_node_id": row["enterprise_node_id"],
+                    "team_id": row["enterprise_team_id"],
+                }
+            )
+        return row.get("node_id")
 
     def assignment_matches(self, assignment, role):
         if self.org_id(assignment.get("org_login")) != role.org_id:
@@ -297,7 +332,7 @@ class SecretScanningAccess:
                 )
                 or (
                     r.get("assignee_type", "").lower() == "team"
-                    and r.get("node_id") in teams
+                    and self.repository_assignment_actor_id(r) in teams
                 )
             )
         }
@@ -468,10 +503,27 @@ def _owner_authority_composition(target):
     return matches, predicate
 
 
+def _expiration_composition(credential, kind):
+    """Recheck the emission-time expiration evidence when explaining an edge."""
+    expirations = [getattr(credential, "expires_at", None)]
+    if kind == nk.PERSONAL_ACCESS_TOKEN:
+        expirations.append(credential.token_expires_at)
+    known = [
+        expiration if expiration.tzinfo else expiration.replace(tzinfo=timezone.utc)
+        for expiration in expirations
+        if expiration is not None
+    ]
+    if not known:
+        return ""
+    earliest = min(known).astimezone(timezone.utc).isoformat()
+    return f" AND datetime() < datetime({_cypher_string(earliest)})"
+
+
 def credential_composition_query(credential, kind, target, owner_id, reason):
     """Show grant, resource scope, and owner evidence without the computed edge."""
     principal = _cypher_string(credential.node_id)
     alert_id = _cypher_string(target.node_id)
+    expiration = _expiration_composition(credential, kind)
     fine_grant = (
         "('secret_scanning_alerts:read' IN credential.permissions_repository "
         "OR 'secret_scanning_alerts:write' IN credential.permissions_repository)"
@@ -499,7 +551,7 @@ def credential_composition_query(credential, kind, target, owner_id, reason):
             + f"MATCH ownership=(owner:GH_User {{node_id:{owner}}})-[:GH_HasPersonalAccessToken]->(credential)\n"
             + authority
             + "WHERE credential.token_expired = false AND credential.environmentid = org.node_id "
-            + f"AND {fine_grant} AND {predicate}\n"
+            + f"AND {fine_grant} AND {predicate}{expiration}\n"
             + "RETURN p, context, ownership, owner_roles, authority"
         )
 
@@ -518,7 +570,7 @@ def credential_composition_query(credential, kind, target, owner_id, reason):
         repository_return = ""
         if target.repo_id:
             repo_id = _cypher_string(target.repo_id)
-            repository_match = f"MATCH repository=(repo:GH_Repository {{node_id:{repo_id}}})-[:GH_Contains]->(alert)\n"
+            repository_match = f"OPTIONAL MATCH repository=(repo:GH_Repository {{node_id:{repo_id}}})-[:GH_Contains]->(alert)\n"
             public_scope = " OR ('public_repo' IN credential.scopes AND (repo.private = false OR repo.visibility IN ['public', 'PUBLIC']))"
             repository_return = ", repository"
         authority, predicate = _owner_authority_composition(target)
@@ -531,7 +583,7 @@ def credential_composition_query(credential, kind, target, owner_id, reason):
             + authority
             + "WHERE credential.credential_state = 'active' "
             + f"AND ({broad_scope}{public_scope}) "
-            + f"AND {predicate}\nRETURN ownership, authorization{repository_return}, owner_roles, authority"
+            + f"AND {predicate}{expiration}\nRETURN ownership, authorization{repository_return}, owner_roles, authority"
         )
 
     enterprise_id = _cypher_string(credential.enterprise_node_id)
@@ -541,7 +593,7 @@ def credential_composition_query(credential, kind, target, owner_id, reason):
     )
     enterprise_predicate = (
         "credential.credential_state = 'active' AND credential.enterprise_authorized = true "
-        f"AND {broad_scope}"
+        f"AND {broad_scope}{expiration}"
     )
     if target.owner.get("type") == "User":
         # Personal alert ownership is exported as the alert's environment ID,

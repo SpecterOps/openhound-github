@@ -30,7 +30,8 @@ scope. Repository base-role inheritance remains represented by role relationship
   selection. Suspended and enterprise-targeted installations receive no path.
 - Fine-grained PATs require the same permission and repository selection, further
   intersected with their owner's effective alert authority. Owner authority uses
-  collected user/team assignments and role inheritance; organization-wide
+  collected user/team assignments, including native enterprise-team memberships,
+  and role inheritance; organization-wide
   security authority and scoped repository alert authority are alternative paths.
 - Classic PATs require `repo` or `security_events`, or `public_repo` for public
   repositories only, and owner authority in recorded authorized organizations.
@@ -44,6 +45,9 @@ Expired tokens, inactive classic tokens, pending PAT requests, and unresolved
 owner authority receive no credential path. Enterprise membership or the API
 reference payload's `permissionless_access_declared` flag alone does not grant
 access. The enterprise route is not used for App or fine-grained tokens.
+Composition queries compare the current time with the earliest collected token
+expiration, including both fine-grained expiration fields, in addition to recorded
+state. They explain the collected grant rather than re-querying GitHub.
 
 Every edge is marked `composed: true` and `traversable: true` and includes a
 `reason` and `query_composition`. Role queries show permission properties and

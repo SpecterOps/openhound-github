@@ -152,6 +152,9 @@ def ensure_optional_input_tables(
         CREATE TABLE IF NOT EXISTS {schema}.enterprise_teams (
             id BIGINT, enterprise_node_id VARCHAR, native_node_id VARCHAR
         );
+        CREATE TABLE IF NOT EXISTS {schema}.enterprise_team_members (
+            node_id VARCHAR, team_id BIGINT, enterprise_node_id VARCHAR
+        );
         CREATE TABLE IF NOT EXISTS {schema}.enterprise_scim_groups (
             id VARCHAR,
             display_name VARCHAR,
