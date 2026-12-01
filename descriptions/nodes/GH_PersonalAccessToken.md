@@ -10,6 +10,11 @@ Active tokens with `contents:write` receive GH_CanCreateBranch edges only within
 
 GH_CanAccess links to the organization only when `permissions_organization` is nonempty. Enterprise links additionally require nonempty `permissions_enterprise` and a uniquely matched collected parent enterprise. Containment alone does not establish organization or enterprise permission scope.
 
+An unexpired PAT granted `organization_custom_org_roles:write` in
+`permissions_organization` receives GH_WriteOrganizationCustomOrgRole only when
+its owner also has the underlying authority from collected assignments and
+normalized organization role permissions. Capability edges are not inputs.
+
 ## Properties
 
 | Property | Type | Description |

@@ -15,6 +15,12 @@ from openhound_github.models.permissions import split_permission_groups
 from openhound_github.models.pat_access import pat_access_edges
 from openhound_github.models.branch_creation import branch_creation_edges
 from openhound_github.pat_ids import collected_pat_node_id
+from openhound_github.models.organization_role_management import (
+    custom_org_role_write_edges,
+    has_custom_org_role_write,
+    owner_can_write_custom_org_roles,
+    unexpired,
+)
 
 
 class Permissions(BaseModel):
@@ -81,6 +87,13 @@ class GHPersonalAccessTokenProperties(GHNodeProperties):
         properties=GHPersonalAccessTokenProperties,
     ),
     edges=[
+        EdgeDef(
+            start=nk.PERSONAL_ACCESS_TOKEN,
+            end=nk.ORGANIZATION,
+            kind=ek.WRITE_ORGANIZATION_CUSTOM_ORG_ROLE,
+            description="PAT grants and owner authority allow managing custom organization roles",
+            traversable=True,
+        ),
         EdgeDef(
             start=nk.PERSONAL_ACCESS_TOKEN,
             end=nk.ENTERPRISE,
@@ -256,6 +269,25 @@ class PersonalAccessToken(BaseAsset):
         )
 
     @property
+    def _custom_org_role_write_edges(self):
+        grants = split_permission_groups(self.permissions.model_dump())["permissions_organization"]
+        if (
+            self.token_expired or not unexpired(self.expires_at, self.token_expires_at)
+            or not has_custom_org_role_write(grants, "fine_grained")
+        ):
+            return
+        yield from custom_org_role_write_edges(
+            principal_node_id=self.node_id,
+            org_node_id=self.org_node_id,
+            grants=grants,
+            permission_model="fine_grained",
+            active=True,
+            authorized=owner_can_write_custom_org_roles(
+                self._lookup, self.owner.node_id, self.org_node_id
+            ),
+        )
+
+    @property
     def edges(self):
         if self.node_id is None:
             return
@@ -274,3 +306,4 @@ class PersonalAccessToken(BaseAsset):
         )
         yield from self._owner_edge
         yield from self._can_create_branch_edges
+        yield from self._custom_org_role_write_edges

@@ -11,6 +11,7 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
+from openhound_github.models.organization_role_management import custom_org_role_write_edges
 from openhound_github.models.app_permissions import split_app_permissions
 from openhound_github.models.branch_creation import branch_creation_edges
 from openhound_github.models.scope import (
@@ -86,6 +87,13 @@ class Account(BaseModel):
         properties=GHAppInstallationProperties,
     ),
     edges=[
+        EdgeDef(
+            start=nk.APP_INSTALLATION,
+            end=nk.ORGANIZATION,
+            kind=ek.WRITE_ORGANIZATION_CUSTOM_ORG_ROLE,
+            description="Installation grants allow managing custom organization role definitions",
+            traversable=True,
+        ),
         *[
             EdgeDef(
                 start=nk.APP_INSTALLATION,
@@ -315,6 +323,14 @@ class AppInstallation(BaseAsset):
             )
 
         yield from self._app_edges
+        yield from custom_org_role_write_edges(
+            principal_node_id=self.node_id,
+            org_node_id=self.org_node_id,
+            grants=split_app_permissions(self.permissions)["permissions_organization"],
+            permission_model="fine_grained",
+            active=self.suspended_at is None,
+            authorized=self.target_type == "Organization",
+        )
         yield from self._can_access_edges
         yield from self._can_create_branch_edges
 

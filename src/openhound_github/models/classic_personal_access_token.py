@@ -10,6 +10,12 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
+from openhound_github.models.organization_role_management import (
+    custom_org_role_write_edges,
+    has_custom_org_role_write,
+    owner_can_write_custom_org_roles,
+    unexpired,
+)
 
 
 @dataclass
@@ -59,6 +65,13 @@ class GHClassicPersonalAccessTokenProperties(GHNodeProperties):
         properties=GHClassicPersonalAccessTokenProperties,
     ),
     edges=[
+        EdgeDef(
+            start=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
+            end=nk.ORGANIZATION,
+            kind=ek.WRITE_ORGANIZATION_CUSTOM_ORG_ROLE,
+            description="Classic PAT scope and owner authority allow managing custom organization roles",
+            traversable=True,
+        ),
         EdgeDef(
             start=nk.ENTERPRISE,
             end=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
@@ -147,6 +160,7 @@ class ClassicPersonalAccessToken(BaseAsset):
             end=EdgePath(value=self.node_id, match_by="id"),
             properties=EdgeProperties(traversable=False),
         )
+        owner_node_id = None
         if self.owner_id is not None:
             owner_node_id = self._lookup.enterprise_user_id_for_database_id(
                 self.owner_id
@@ -167,3 +181,24 @@ class ClassicPersonalAccessToken(BaseAsset):
                     end=EdgePath(value=org_node_id, match_by="id"),
                     properties=EdgeProperties(traversable=False),
                 )
+        if (
+            self.credential_state != "active" or not unexpired(self.expires_at)
+            or not has_custom_org_role_write(self.scopes, "classic")
+            or not owner_node_id
+        ):
+            return
+        targets = {
+            org_id for login in self.authorized_organizations
+            if (org_id := self._lookup.org_id_for_login(login))
+        }
+        for org_id in sorted(targets):
+            yield from custom_org_role_write_edges(
+                principal_node_id=self.node_id,
+                org_node_id=org_id,
+                grants=self.scopes,
+                permission_model="classic",
+                active=True,
+                authorized=owner_can_write_custom_org_roles(
+                    self._lookup, owner_node_id, org_id
+                ),
+            )

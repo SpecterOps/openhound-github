@@ -116,6 +116,75 @@ class GithubLookup(LookupManager):
         )
 
     @lru_cache
+    def organization_role_permissions_for_user(
+        self, user_node_id: str, org_node_id: str
+    ) -> list[dict[str, list[str] | None]]:
+        """Project assigned role permissions without consulting capability edges.
+
+        Organization base_role values grant repository roles, not additional
+        organization actions. Team ancestry follows the existing membership model.
+        Legacy assignments without numeric role IDs use same-org custom role names.
+        """
+        from openhound_github.models.organization_role_management import (
+            organization_role_permission_properties,
+        )
+
+        rows = self._find_all_objects(
+            f"""WITH RECURSIVE actor_teams(id) AS (
+                SELECT team_id FROM {self.schema}.team_members WHERE id = ?
+                UNION
+                SELECT json_extract_string(t.parent_team, '$.id')
+                FROM {self.schema}.teams t JOIN actor_teams a ON t.id = a.id
+                WHERE json_extract_string(t.parent_team, '$.id') IS NOT NULL
+            )
+            SELECT DISTINCT to_json(r)
+            FROM {self.schema}.org_roles r
+            JOIN {self.schema}.organizations o
+              ON o.node_id = r.org_node_id AND lower(o.login) = lower(r.org_login)
+            WHERE o.node_id = ? AND (
+                (r.type = 'default'
+                 AND coalesce(json_extract_string(to_json(r), '$.source'), 'Default') = 'Default'
+                 AND EXISTS (
+                    SELECT 1 FROM {self.schema}.users u
+                    WHERE u.id = ? AND lower(u.org_login) = lower(o.login)
+                      AND ((u.role = 'ADMIN' AND r.name = 'owners')
+                        OR (u.role = 'MEMBER' AND r.name = 'members'))
+                 ))
+                OR (r.type = 'custom' AND (
+                    EXISTS (
+                        SELECT 1 FROM {self.schema}.org_role_members a
+                        WHERE a.node_id = ? AND lower(a.org_login) = lower(o.login)
+                          AND coalesce(json_extract_string(to_json(a), '$.org_node_id'), o.node_id) = o.node_id
+                          AND coalesce(json_extract_string(to_json(a), '$.assignment'), '') != 'indirect'
+                          AND CASE WHEN json_extract_string(to_json(a), '$.org_role_id') IS NOT NULL
+                              THEN json_extract_string(to_json(a), '$.org_role_id') = cast(r.id AS VARCHAR)
+                              ELSE a.org_role_name = r.name END
+                    ) OR EXISTS (
+                        SELECT 1 FROM {self.schema}.org_role_teams a
+                        WHERE a.node_id IN (SELECT id FROM actor_teams)
+                          AND lower(a.org_login) = lower(o.login)
+                          AND coalesce(json_extract_string(to_json(a), '$.org_node_id'), o.node_id) = o.node_id
+                          AND CASE WHEN json_extract_string(to_json(a), '$.org_role_id') IS NOT NULL
+                              THEN json_extract_string(to_json(a), '$.org_role_id') = cast(r.id AS VARCHAR)
+                              ELSE a.org_role_name = r.name END
+                    )
+                ))
+            )""",
+            [user_node_id, org_node_id, user_node_id, user_node_id],
+        )
+        result = []
+        for (raw_role,) in rows:
+            role = json.loads(raw_role)
+            result.append(organization_role_permission_properties(
+                self,
+                name=role["name"],
+                org_login=role["org_login"],
+                permissions=role.get("permissions"),
+                synthesized=role["type"] == "default" and role.get("source") in {None, "Default"},
+            ))
+        return result
+
+    @lru_cache
     def role_permission_catalog(
         self, org_login: str
     ) -> tuple[dict[str, str | None], tuple[str, ...] | None]:
