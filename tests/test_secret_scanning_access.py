@@ -989,3 +989,50 @@ def test_known_repository_resolves_conflicting_alert_owner(lookup, reverse):
     alert._lookup = lookup
     assert alert.as_node is None
     assert list(alert.edges) == []
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        (False, True),
+        (True, False),
+        (False, False),
+        (True, True),
+        (False, None),
+        (None, False),
+    ],
+)
+def test_missing_repository_visibility_is_shared_across_distinct_alerts(lookup, flags):
+    lookup.client.execute("DELETE FROM github.repositories WHERE node_id = 'R_2'")
+    lookup.client.execute("DELETE FROM github.secret_scanning_alerts")
+    rows = []
+    for number, flag in enumerate(flags, start=1):
+        row = alert_row("R_2", private=flag)
+        row["number"] = number
+        # The database ID, rather than the opaque node ID, defines the grouping.
+        if number == 2:
+            row["repository"]["node_id"] = "R_2_ALTERNATE_ENCODING"
+        insert(lookup.client, "secret_scanning_alerts", row)
+        rows.append(row)
+    # Another public repository must not be affected by this repository's conflict.
+    unrelated = alert_row("R_9", private=False)
+    insert(lookup.client, "secret_scanning_alerts", unrelated)
+    expected = flags[0] if flags[0] == flags[1] else True
+    access = lookup.secret_scanning_access()
+    assert all(t.private is expected for t in access.alerts if t.repo_database_id == 2)
+    assert targets(
+        credential(lookup, "classic", owner_id=1, scopes=["public_repo"])
+    ) == (
+        {ssa_id(9, 1), ssa_id(2, 1), ssa_id(2, 2)}
+        if expected is False
+        else {ssa_id(9, 1)}
+    )
+    assert targets(
+        credential(lookup, "classic", owner_id=1, scopes=["security_events"])
+    ) == {ssa_id(9, 1), ssa_id(2, 1), ssa_id(2, 2)}
+    for row in rows:
+        if row["repository"]["private"] is None:
+            continue  # The raw lookup can retain missing visibility from old collections.
+        alert = SecretScanningAlert.model_validate(row)
+        alert._lookup = lookup
+        assert alert.as_node.properties.repository_private is expected

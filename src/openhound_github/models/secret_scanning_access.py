@@ -143,12 +143,20 @@ class SecretScanningAccess:
     @cached_property
     def _alert_targets(self):
         targets = {}
+        repository_visibility = {}
+        inventoried = {repo.get("database_id") for repo in self.repositories.values()}
         for row in self.rows("secret_scanning_alerts"):
             target = self.alert_target(
                 row["number"], row.get("repository"), row.get("org_login")
             )
             if target is None:
                 continue
+            if target.repo_database_id not in inventoried:
+                repo_id = target.repo_database_id
+                if repo_id not in repository_visibility:
+                    repository_visibility[repo_id] = target.private
+                elif repository_visibility[repo_id] != target.private:
+                    repository_visibility[repo_id] = True
             if target.node_id not in targets:
                 targets[target.node_id] = target
                 continue
@@ -163,6 +171,9 @@ class SecretScanningAccess:
             elif previous.private != target.private:
                 # Never let record order promote conflicting evidence to public.
                 previous.private = True
+        for target in targets.values():
+            if target is not None and target.repo_database_id in repository_visibility:
+                target.private = repository_visibility[target.repo_database_id]
         return targets
 
     @cached_property
