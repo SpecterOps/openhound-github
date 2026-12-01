@@ -8,6 +8,10 @@ from duckdb import DuckDBPyConnection
 from openhound.core.lookup import LookupManager, logger
 
 from openhound_github.role_ids import role_node_id
+from openhound_github.app_installation_ids import (
+    canonical_installation_node_id,
+    legacy_compact_installation_node_id,
+)
 from openhound_github.runner_ids import runner_group_node_id, runner_node_id
 from openhound_github.enterprise_team_ids import enterprise_team_node_id
 
@@ -175,14 +179,28 @@ class GithubLookup(LookupManager):
         result = []
         for (raw_role,) in rows:
             role = json.loads(raw_role)
-            result.append(organization_role_permission_properties(
-                self,
-                name=role["name"],
-                org_login=role["org_login"],
-                permissions=role.get("permissions"),
-                synthesized=role["type"] == "default" and role.get("source") in {None, "Default"},
-            ))
+            result.append(
+                organization_role_permission_properties(
+                    self,
+                    name=role["name"],
+                    org_login=role["org_login"],
+                    permissions=role.get("permissions"),
+                    synthesized=role["type"] == "default"
+                    and role.get("source") in {None, "Default"},
+                    predefined=role.get("source") == "Predefined"
+                    or (
+                        role["type"] == "default"
+                        and role.get("source") in {None, "Default"}
+                    ),
+                )
+            )
         return result
+
+    @lru_cache
+    def secret_scanning_access(self):
+        from openhound_github.models.secret_scanning_access import SecretScanningAccess
+
+        return SecretScanningAccess(self)
 
     @lru_cache
     def role_permission_catalog(
@@ -209,7 +227,9 @@ class GithubLookup(LookupManager):
                 continue
             names = set()
             for (payload,) in rows:
-                definitions = json.loads(payload) if isinstance(payload, str) else payload
+                definitions = (
+                    json.loads(payload) if isinstance(payload, str) else payload
+                )
                 names.update(item["name"] for item in definitions or [])
             if target == "Organization":
                 organization_permissions = tuple(sorted(names))
@@ -340,9 +360,8 @@ class GithubLookup(LookupManager):
         return [
             node_id
             for org_node_id, name in rows
-            if (
-                node_id := self.org_role_node_id(org_node_id, name, builtin_only=True)
-            ) is not None
+            if (node_id := self.org_role_node_id(org_node_id, name, builtin_only=True))
+            is not None
         ]
 
     @lru_cache
@@ -1088,6 +1107,51 @@ class GithubLookup(LookupManager):
         )
 
     @lru_cache
+    def installation_identity(self, installation_id: int, org_login: str) -> str | None:
+        row = self._find_single_row(
+            f"SELECT account FROM {self.schema}.app_installations WHERE id = ? AND target_type = 'Organization' AND lower(coalesce(nullif(environment_slug, ''), org_login)) = lower(?)",
+            [installation_id, org_login],
+        )
+        account = (
+            json.loads(row[0])
+            if row and isinstance(row[0], str)
+            else (row[0] if row else None)
+        )
+        target_id = account.get("id") if isinstance(account, dict) else None
+        if target_id is None:
+            target_id = self.org_database_id_for_login(org_login)
+        return canonical_installation_node_id(
+            installation_id, "Organization", target_id
+        )
+
+    @lru_cache
+    def _installation_reference_match(self, access_alias: str) -> str:
+        """Match legacy and target-qualified references in their organization."""
+        _validate_schema_identifier(access_alias)
+        rows = self._find_all_objects(
+            f"SELECT DISTINCT id, coalesce(nullif(environment_slug, ''), org_login) FROM {self.schema}.app_installations WHERE id > 0 AND target_type = 'Organization'"
+        )
+        cases = []
+        for iid, org_login in rows:
+            node_id = self.installation_identity(iid, org_login)
+            if node_id is None:
+                continue
+            quoted_org = str(org_login).replace("'", "''")
+            cases.append(
+                f"WHEN i.id = {int(iid)} AND lower(coalesce(nullif(i.environment_slug, ''), i.org_login)) = lower('{quoted_org}') THEN '{node_id}'"
+            )
+        current = "CASE " + " ".join(cases) + " ELSE NULL END" if cases else "NULL"
+        old_cases = " ".join(
+            f"WHEN {int(iid)} THEN '{legacy_compact_installation_node_id(int(iid))}'"
+            for iid, _ in rows
+        )
+        compact = f"CASE i.id {old_cases} ELSE NULL END" if old_cases else "NULL"
+        return (
+            f"{access_alias}.installation_node_id IN ("
+            f"'GH_AppInstallation_' || CAST(i.id AS VARCHAR), CAST(i.id AS VARCHAR), {current}, {compact})"
+        )
+
+    @lru_cache
     def app_installation_branch_creation_repositories(
         self, installation_id: int, org_login: str, exclude_shared: bool = False
     ):
@@ -1105,7 +1169,7 @@ class GithubLookup(LookupManager):
                   i.repository_selection = 'all'
                   OR (i.repository_selection = 'selected' AND EXISTS (
                       SELECT 1 FROM {self.schema}.app_installation_repo_access repo_access
-                      WHERE repo_access.installation_node_id = 'GH_AppInstallation_' || CAST(i.id AS VARCHAR)
+                      WHERE {self._installation_reference_match("repo_access")}
                         AND repo_access.repository_database_id = r.database_id
                         AND lower(repo_access.org_login) = lower(r.org_login)
                   ))
@@ -1210,13 +1274,17 @@ class GithubLookup(LookupManager):
                 WHERE lower(r.org_login) = lower(?)
                   AND NOT EXISTS (SELECT 1 FROM access WHERE access.repository_node_id = r.node_id)
             )""",
-            [owner_id, org_login, grant_id, 'all', org_login],
+            [owner_id, org_login, grant_id, "all", org_login],
         )
         return bool(row and row[0])
 
     @lru_cache
     def pat_branch_creation_repositories(
-        self, owner_id: str, org_login: str, grant_id: int, selection: str,
+        self,
+        owner_id: str,
+        org_login: str,
+        grant_id: int,
+        selection: str,
         exclude_shared: bool = False,
     ):
         return self._branch_creation_repositories_for_access(
@@ -1224,7 +1292,7 @@ class GithubLookup(LookupManager):
             access_query=self._pat_branch_creation_access_query(),
             access_parameters=[owner_id, org_login, grant_id, selection],
             restriction_bypass_query="restriction.is_admin_enforced IS FALSE AND access.admin_bypass",
-            bypass_reason='owner_creation_capability',
+            bypass_reason="owner_creation_capability",
             exclude_shared=exclude_shared,
         )
 
@@ -1407,7 +1475,7 @@ class GithubLookup(LookupManager):
         """
         rows = self._find_all_objects(
             f"""
-            SELECT DISTINCT 'GH_AppInstallation_' || CAST(i.id AS VARCHAR)
+            SELECT DISTINCT i.id, r.org_login
             FROM {self.schema}.app_installations i
             JOIN {self.schema}.repositories r
               ON lower(r.org_login) = lower(coalesce(nullif(i.environment_slug, ''), i.org_login))
@@ -1423,7 +1491,7 @@ class GithubLookup(LookupManager):
                       AND EXISTS (
                           SELECT 1
                           FROM {self.schema}.app_installation_repo_access access
-                          WHERE access.installation_node_id = 'GH_AppInstallation_' || CAST(i.id AS VARCHAR)
+                          WHERE {self._installation_reference_match("access")}
                             AND access.repository_database_id = r.database_id
                             AND lower(access.org_login) = lower(r.org_login)
                       )
@@ -1432,7 +1500,11 @@ class GithubLookup(LookupManager):
             """,
             [repository_node_id, app_slug],
         )
-        return str(rows[0][0]) if len(rows) == 1 else None
+        return (
+            self.installation_identity(int(rows[0][0]), rows[0][1])
+            if len(rows) == 1
+            else None
+        )
 
     @lru_cache
     def branches_with_bpr(self, repository_node_id: str):

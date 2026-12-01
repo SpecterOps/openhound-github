@@ -9,6 +9,13 @@ GH_WriteOrganizationCustomOrgRole only for recorded authorized organizations
 where its owner has the underlying authority. Owner authority is evaluated from
 collected assignments and normalized role permissions; scope alone is insufficient.
 
+Secret-scanning access requires an active unexpired token with `repo` or
+`security_events`, or `public_repo` for public alerts only, and the owner’s
+underlying authority. Recorded organization authorizations bound normal access.
+The enterprise-list path additionally requires recorded enterprise authorization
+and membership, and filters organization results to owner/Security Manager
+authority. Enterprise membership alone does not grant access to all alerts.
+
 ## Properties
 
 | Property | Type | Description |

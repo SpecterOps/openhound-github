@@ -175,7 +175,7 @@ def test_live_catalogs_classify_both_role_kinds_and_supplement_base_permissions(
     assert "read_repo_contents" in repo.as_node.properties.permissions_repository
 
 
-def test_owners_receive_only_their_org_catalog_and_no_repository_or_member_grants(
+def test_owners_receive_org_catalog_and_security_baseline_without_repo_grants(
     lookup,
 ):
     insert(lookup, "Organization", "acme", ["new_org_action", "read_audit_logs"])
@@ -183,7 +183,7 @@ def test_owners_receive_only_their_org_catalog_and_no_repository_or_member_grant
     insert(lookup, "Repository", "acme", ["new_repo_action"])
     owner = org_role(lookup, "owners", "default")
     p = owner.as_node.properties
-    assert p.permissions_organization == ["new_org_action", "read_audit_logs"]
+    assert p.permissions_organization == ["manage_security_products", "new_org_action", "read_audit_logs"]
     assert p.permissions_repository == [] and p.permissions_unclassified == []
     assert owner.permissions == []
     assert list(owner._repository_scope_edges) == []
@@ -199,14 +199,14 @@ def test_owners_receive_only_their_org_catalog_and_no_repository_or_member_grant
     )
 
 
-def test_incomplete_catalogs_use_fallback_without_guessing_owner_permissions(lookup):
+def test_incomplete_catalogs_retain_only_verified_owner_baseline(lookup):
     insert(lookup, "Organization", "acme", ["partial_org_action"], False)
     assert lookup.role_permission_catalog("acme") == ({}, None)
     assert (
         org_role(
             lookup, "owners", "default"
         ).as_node.properties.permissions_organization
-        == []
+        == ["manage_security_products"]
     )
     p = org_role(
         lookup, permissions=["read_audit_logs", "partial_org_action"]

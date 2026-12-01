@@ -15,6 +15,12 @@ from their enterprise's built-in owners role. Those edges represent the ability
 to change one's own organization affiliation, and do not add existing or
 effective members to this role.
 
+Secret-scanning access uses `manage_security_products` in
+`permissions_organization` for organization-wide alerts, or scoped
+`view_secret_scanning_alerts` in `permissions_repository`. Verified predefined
+owners and Security Manager roles expose their security baseline even when raw
+API grants are empty. Custom roles with matching names receive no baseline.
+
 ## Properties
 
 | Property | Type | Description |

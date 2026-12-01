@@ -5,10 +5,11 @@ from openhound.core.asset import BaseAsset, EdgeDef, NodeDef
 from openhound.core.models.entries_dataclass import Edge, EdgePath, EdgeProperties
 from pydantic import BaseModel
 
-from openhound_github.graph import GHEdgeProperties, GHNode, GHNodeProperties
+from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
+from openhound_github.secret_scanning_ids import collected_secret_scanning_alert_node_id
 
 
 class Owner(BaseModel):
@@ -36,30 +37,29 @@ class Repository(BaseModel):
 
 @dataclass
 class GHSecretScanningAlertProperties(GHNodeProperties):
-    """Secret scanning alert properties and accordion panel queries.
+    """Secret scanning alert properties; Explore queries live in the schema.
 
     Attributes:
+        alert_id: Repository-local GitHub alert number from the REST API.
         repository_name: The name of the repository where the secret was detected.
         secret_type: The type of secret detected (e.g., `github_personal_access_token`, `aws_access_key_id`).
         secret_type_display_name: A human-readable name for the secret type.
         validity: The validity status of the detected secret (e.g., `active`, `inactive`, `unknown`).
         state: The alert state (e.g., `open`, `resolved`).
         url: The HTML URL to view the alert on GitHub.
-        query_repository: Query for repository.
-        query_alert_viewers: Query for alert viewers.
     """
 
     # TODO: Check the following fields
     # repository_id, repository_url, created_at, updated_at
 
+    alert_id: int | None = None
     repository_name: str | None = None
+    repository_private: bool | None = None
     secret_type: str | None = None
     secret_type_display_name: str | None = None
     validity: str | None = None
     state: str | None = None
     url: str | None = None
-    query_repository: str | None = None
-    query_alert_viewers: str | None = None
 
 
 @app.asset(
@@ -70,6 +70,20 @@ class GHSecretScanningAlertProperties(GHNodeProperties):
         properties=GHSecretScanningAlertProperties,
     ),
     edges=[
+        *[
+            EdgeDef(
+                start=kind,
+                end=nk.SECRET_SCANNING_ALERT,
+                kind=ek.CAN_READ_SECRET_SCANNING_ALERT,
+                description="Credential grants and applicable owner authority permit reading this alert",
+                traversable=True,
+            )
+            for kind in (
+                nk.APP_INSTALLATION,
+                nk.PERSONAL_ACCESS_TOKEN,
+                nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
+            )
+        ],
         EdgeDef(
             start=nk.ORGANIZATION,
             end=nk.SECRET_SCANNING_ALERT,
@@ -135,10 +149,10 @@ class SecretScanningAlert(BaseAsset):
     )
 
     @property
-    def node_id(self) -> str:
-        repo_node_id: str = self.repository.node_id if self.repository else ""
-        """ The ID from a GraphQL API response is the same as a regular node_id """
-        return f"SSA_{repo_node_id}_{self.number}"
+    def node_id(self) -> str | None:
+        return collected_secret_scanning_alert_node_id(
+            self.repository.id if self.repository else None, self.number
+        )
 
     @property
     def org_node_id(self) -> str | None:
@@ -147,8 +161,20 @@ class SecretScanningAlert(BaseAsset):
         return self._lookup.org_id_for_login(self.org_login)
 
     @property
-    def as_node(self) -> GHNode:
+    def as_node(self) -> GHNode | None:
         aid = self.node_id
+        if aid is None:
+            return None
+        target = None
+        lookup = getattr(self, "_lookup", None)
+        if lookup is not None:
+            target = lookup.secret_scanning_access().target_for_alert(
+                self.number,
+                self.repository.model_dump() if self.repository else None,
+                self.org_login,
+            )
+            if target is None:
+                return None
         repo_name = self.repository.name if self.repository else self.org_login
         label = self.secret_type or "secret alert"
         return GHNode(
@@ -157,36 +183,18 @@ class SecretScanningAlert(BaseAsset):
                 name=f"{repo_name}-{self.number}-{label}",
                 displayname=f"{label} in {repo_name}",
                 node_id=aid,
+                alert_id=self.number,
                 environmentid=self.org_node_id,
                 repository_name=self.repository.name if self.repository else "",
+                repository_private=target.private
+                if target
+                else self.repository.private,
                 secret_type=self.secret_type,
                 secret_type_display_name=self.secret_type_display_name,
                 validity=self.validity,
                 state=self.state,
                 url=self.url,
-                query_repository=f"MATCH p=(r:GH_SecretScanningAlert {{node_id:'{aid}'}})<-[:GH_Contains]-(repo:GH_Repository) RETURN p",
-                query_alert_viewers=(
-                    f"MATCH p=(role:GH_Role)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf|GH_CanReadSecretScanningAlert*1..]->"
-                    f"(:GH_SecretScanningAlert {{node_id:'{aid}'}}) "
-                    f"MATCH p1=(role)<-[:GH_HasRole]-(:GH_User) RETURN p,p1"
-                ),
             ),
-        )
-
-    def _repo_alert_view_query(self, role_node_id: str) -> str:
-        return (
-            f"MATCH p=(:GH_RepoRole {{node_id:'{role_node_id}'}})"
-            f"-[:GH_ViewSecretScanningAlerts]->(:GH_Repository)"
-            f"-[:GH_Contains]->(:GH_SecretScanningAlert {{node_id:'{self.node_id}'}}) "
-            f"RETURN p"
-        )
-
-    def _org_alert_view_query(self, role_node_id: str) -> str:
-        return (
-            f"MATCH p=(:GH_OrgRole {{node_id:'{role_node_id}'}})"
-            f"-[:GH_ViewSecretScanningAlerts]->(:GH_Organization)"
-            f"-[:GH_Contains]->(:GH_SecretScanningAlert {{node_id:'{self.node_id}'}}) "
-            f"RETURN p"
         )
 
     @property
@@ -218,50 +226,17 @@ class SecretScanningAlert(BaseAsset):
             )
 
     @property
-    def _repo_viewer_edges(self):
-        if not self.repository:
-            return
-
-        for (
-            role_node_id,
-        ) in self._lookup.repo_role_node_ids_with_view_secret_scanning_alerts(
-            self.repository.node_id
-        ):
-            yield Edge(
-                kind=ek.CAN_READ_SECRET_SCANNING_ALERT,
-                start=EdgePath(value=role_node_id, match_by="id"),
-                end=EdgePath(value=self.node_id, match_by="id"),
-                properties=GHEdgeProperties(
-                    traversable=True,
-                    composed=True,
-                    query_composition=self._repo_alert_view_query(role_node_id),
-                ),
-            )
-
-    @property
-    def _org_viewer_edges(self):
-        if not self.org_node_id:
-            return
-
-        for (
-            role_node_id,
-        ) in self._lookup.org_role_node_ids_with_view_secret_scanning_alerts(
-            self.org_login
-        ):
-            yield Edge(
-                kind=ek.CAN_READ_SECRET_SCANNING_ALERT,
-                start=EdgePath(value=role_node_id, match_by="id"),
-                end=EdgePath(value=self.node_id, match_by="id"),
-                properties=GHEdgeProperties(
-                    traversable=True,
-                    composed=True,
-                    query_composition=self._org_alert_view_query(role_node_id),
-                ),
-            )
-
-    @property
     def edges(self):
+        if self.node_id is None:
+            return
+        access = self._lookup.secret_scanning_access()
+        target = access.target_for_alert(
+            self.number,
+            self.repository.model_dump() if self.repository else None,
+            self.org_login,
+        )
+        if target is None:
+            return
         yield from self._contains_edges
         yield from self._valid_token_edge
-        yield from self._repo_viewer_edges
-        yield from self._org_viewer_edges
+        yield from access.role_edges(target)

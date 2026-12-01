@@ -7,6 +7,7 @@ from openhound.core.models.entries_dataclass import Edge, EdgePath, EdgeProperti
 
 from openhound_github.kinds import edges as ek
 from openhound_github.models.role_permissions import role_permission_properties
+from openhound_github.models.role_permissions import split_role_permissions
 
 
 ROLE_PERMISSION = "write_organization_custom_org_role"
@@ -15,11 +16,14 @@ PermissionModel = Literal["role", "fine_grained", "classic"]
 
 
 def organization_role_permission_properties(
-    lookup, *, name, org_login, permissions, synthesized
+    lookup, *, name, org_login, permissions, synthesized, predefined=False
 ):
     """Use one projection for exported roles and PAT owner authorization."""
     targets, owner_permissions = lookup.role_permission_catalog(org_login)
-    return role_permission_properties(
+    # This action is also checked against repository actors. Its organization
+    # role meaning must not be inferred from the repository catalog entry.
+    targets = {**targets, "manage_security_products": "Organization"}
+    result = role_permission_properties(
         name,
         "Organization",
         permissions,
@@ -27,6 +31,15 @@ def organization_role_permission_properties(
         permission_targets=targets,
         organization_owner_permissions=owner_permissions,
     )
+    baseline = set()
+    if predefined and name in {"owners", "security_manager"}:
+        baseline.add("manage_security_products")
+        if name == "security_manager":
+            baseline.update({"view_secret_scanning_alerts", "resolve_secret_scanning_alerts"})
+    for key, values in split_role_permissions(baseline, permission_targets=targets).items():
+        if key in result and values:
+            result[key] = sorted(set(result[key] or ()) | set(values))
+    return result
 
 
 def has_custom_org_role_write(grants, permission_model: PermissionModel) -> bool:

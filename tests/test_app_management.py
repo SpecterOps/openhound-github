@@ -1,3 +1,4 @@
+from openhound_github.app_installation_ids import app_installation_node_id
 from datetime import datetime
 import json
 
@@ -181,10 +182,19 @@ def test_app_management_is_scoped_to_exact_account_id(lookup):
         ("Organization", "MISSING_ORG", org_role(lookup)),
         ("Enterprise", "MISSING_ENTERPRISE", enterprise_role(lookup)),
     ]:
-        assert list(app_management_edges(
-            lookup, role_node_id=role.node_id, role_name=role.name,
-            is_predefined=True, account_node_id=account, account_type=account_type,
-        )) == []
+        assert (
+            list(
+                app_management_edges(
+                    lookup,
+                    role_node_id=role.node_id,
+                    role_name=role.name,
+                    is_predefined=True,
+                    account_node_id=account,
+                    account_type=account_type,
+                )
+            )
+            == []
+        )
 
 
 def test_missing_owner_and_empty_app_inventory_do_not_grant_control(lookup):
@@ -220,7 +230,7 @@ def test_control_flows_to_existing_installations_in_other_accounts(lookup):
         edge for edge in installation.edges if edge.kind == ek.INSTALLED_AS
     ]
     assert control.end.value == installed_as.start.value == "APP_A"
-    assert installed_as.end.value == "GH_AppInstallation_99"
+    assert installed_as.end.value == app_installation_node_id(99, "Organization", 2)
     assert installed_as.properties.traversable is True
     assert all(edge.end.value != "APP_B" for edge in management_edges(org_role(lookup)))
 

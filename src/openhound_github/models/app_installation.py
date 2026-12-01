@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+import logging
 from typing import ClassVar
 
 from dlt.common.libs.pydantic import DltConfig
@@ -11,7 +12,13 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
-from openhound_github.models.organization_role_management import custom_org_role_write_edges
+from openhound_github.app_installation_ids import (
+    canonical_installation_node_id,
+)
+from openhound_github.models.organization_role_management import (
+    custom_org_role_write_edges,
+)
+from openhound_github.models.secret_scanning_access import credential_alert_edges
 from openhound_github.models.app_permissions import split_app_permissions
 from openhound_github.models.branch_creation import branch_creation_edges
 from openhound_github.models.scope import (
@@ -183,7 +190,25 @@ class AppInstallation(BaseAsset):
 
     @property
     def node_id(self):
-        return f"GH_AppInstallation_{self.id}"
+        target_id = self.account.id if self.account else None
+        if (
+            target_id is None
+            and self.target_type == "Organization"
+            and self.environment_slug
+        ):
+            target_id = self._lookup.org_database_id_for_login(self.environment_slug)
+        if (
+            target_id is None
+            and self.target_type == "Enterprise"
+            and self.enterprise_node_id
+        ):
+            try:
+                target_id = self._lookup.role_parent_database_id(
+                    "enterprise", self.enterprise_node_id
+                )
+            except ValueError:
+                pass
+        return canonical_installation_node_id(self.id, self.target_type, target_id)
 
     @property
     def org_node_id(self) -> str | None:
@@ -202,6 +227,13 @@ class AppInstallation(BaseAsset):
     @property
     def as_node(self) -> GHNode:
         """Build the installation node with granted permissions and target context."""
+        if self.node_id is None:
+            logging.getLogger(__name__).warning(
+                "Skipping app installation %s: missing or invalid target identity",
+                self.id,
+                extra={"resource": "app_installations", "phase": "conversion"},
+            )
+            return None
         slug = self.app_slug or str(self.app_id)
         return GHNode(
             kinds=["GH_AppInstallation"],
@@ -314,6 +346,8 @@ class AppInstallation(BaseAsset):
     @property
     def edges(self):
         """Yield containment, parent app, and target/repository access scope."""
+        if self.node_id is None:
+            return
         if self.environment_node_id:
             yield Edge(
                 kind=ek.CONTAINS,
@@ -323,6 +357,7 @@ class AppInstallation(BaseAsset):
             )
 
         yield from self._app_edges
+        yield from credential_alert_edges(self._lookup, self, nk.APP_INSTALLATION)
         yield from custom_org_role_write_edges(
             principal_node_id=self.node_id,
             org_node_id=self.org_node_id,
@@ -591,6 +626,13 @@ class AppInstallationRepoAccess(BaseAsset):
     @property
     def edges(self) -> list[Edge]:
         """Link the installation to a collected repository when it resolves."""
+        installation_node_id = canonical_installation_node_id(
+            self.installation_node_id,
+            "Organization",
+            self._lookup.org_database_id_for_login(self.org_login),
+        )
+        if installation_node_id is None:
+            return []
         repo_node_id = self._lookup.repository_node_id_for_database_id(
             self.repository_database_id, self.org_login
         )
@@ -599,7 +641,7 @@ class AppInstallationRepoAccess(BaseAsset):
         return [
             Edge(
                 kind=ek.CAN_ACCESS,
-                start=EdgePath(value=self.installation_node_id, match_by="id"),
+                start=EdgePath(value=installation_node_id, match_by="id"),
                 end=EdgePath(value=repo_node_id, match_by="id"),
                 properties=EdgeProperties(traversable=False),
             )

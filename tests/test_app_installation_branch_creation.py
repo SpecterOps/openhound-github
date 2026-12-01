@@ -1,3 +1,4 @@
+from openhound_github.app_installation_ids import app_installation_node_id
 from datetime import datetime
 import json
 from pathlib import Path
@@ -48,9 +49,9 @@ def connection():
         ensure_optional_input_tables(con, "inventory")
         ensure_app_installation_input_tables(con, "inventory")
         con.execute(
-            "CREATE TABLE inventory.organizations (node_id VARCHAR, login VARCHAR)"
+            "CREATE TABLE inventory.organizations (node_id VARCHAR, login VARCHAR, database_id BIGINT)"
         )
-        con.execute("INSERT INTO inventory.organizations VALUES ('O_1', 'acme')")
+        con.execute("INSERT INTO inventory.organizations VALUES ('O_1', 'acme', 101)")
         con.execute(
             """INSERT INTO inventory.repositories
             (node_id, database_id, org_login, default_branch) VALUES
@@ -156,7 +157,10 @@ def test_mixed_case_organization_emits_creation_capabilities(connection, selecti
         SCOPE_ID if selection == "all" else "R_OPEN",
         "R_EXCEPTION",
     }
-    assert all(edge.start.value == "GH_AppInstallation_42" for edge in edges)
+    assert all(
+        edge.start.value == app_installation_node_id(42, "Organization", 101)
+        for edge in edges
+    )
     assert all(edge.properties.traversable for edge in edges)
 
 
@@ -281,8 +285,8 @@ def test_multiple_installations_reuse_one_scope(connection):
     ]
     assert len(edges) == 2
     assert {edge.start.value for edge in edges} == {
-        "GH_AppInstallation_42",
-        "GH_AppInstallation_43",
+        app_installation_node_id(42, "Organization", 101),
+        app_installation_node_id(43, "Organization", 101),
     }
 
 

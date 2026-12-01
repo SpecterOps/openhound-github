@@ -18,6 +18,11 @@ Unsuspended organization installations granted
 `organization_custom_org_roles:write` in `permissions_organization` receive
 GH_WriteOrganizationCustomOrgRole to their target organization.
 
+GH_CanReadSecretScanningAlert requires granted `secret_scanning_alerts:read`
+or `:write` in `permissions_repository` and is limited to the unsuspended
+organization installation’s repository selection. Human owner authority is not
+required; enterprise installation targets do not gain organization alert access.
+
 ## Properties
 
 | Property | Type | Description |
@@ -27,7 +32,7 @@ GH_WriteOrganizationCustomOrgRole to their target organization.
 | `environment_slug` | `string` | The organization login or enterprise slug of the installation target. |
 | `environmentid` | `string` | The identifier of the GitHub environment where this node was collected. |
 | `last_seen` | `datetime` | The timestamp when this node was last observed during collection. |
-| `node_id` | `string` | The stable identifier used as the OpenGraph node ID; this is the native GitHub node ID where available. |
+| `node_id` | `string` | Collector-derived `AI_` plus unpadded Base64url of MessagePack `[1, target_type, target_database_id, installation_id]`; also used as the graph node ID. |
 | `id` | `integer` | The GitHub installation ID. |
 | `app_id` | `integer` | The GitHub App's numeric ID (shared across all installations of the same app). |
 | `app_slug` | `string` | The app's URL-friendly slug identifier. |

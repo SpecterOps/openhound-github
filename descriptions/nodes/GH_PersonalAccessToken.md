@@ -15,6 +15,11 @@ An unexpired PAT granted `organization_custom_org_roles:write` in
 its owner also has the underlying authority from collected assignments and
 normalized organization role permissions. Capability edges are not inputs.
 
+GH_CanReadSecretScanningAlert requires `secret_scanning_alerts:read` or
+`:write` in `permissions_repository`, repository access, an unexpired token, and
+the owner’s effective alert authority. Owner authority is resolved from collected
+assignments and permission properties, independently of emitted capabilities.
+
 ## Properties
 
 | Property | Type | Description |

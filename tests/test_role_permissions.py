@@ -314,19 +314,22 @@ def test_custom_role_named_like_builtin_does_not_receive_catalog_permissions(kin
 
 
 @pytest.mark.parametrize("kind", ["organization", "enterprise"])
-def test_predefined_api_empty_list_does_not_fall_back_to_catalog(kind):
+def test_predefined_api_empty_list_retains_only_verified_security_baseline(kind):
     name = (
         "security_manager" if kind == "organization" else "enterprise_security_manager"
     )
     role = make_role(kind, name=name, source="Predefined")
     scope = "enterprise" if kind == "enterprise" else "repository"
-    assert getattr(role.as_node.properties, f"permissions_{scope}") == []
+    expected = ["resolve_secret_scanning_alerts", "view_secret_scanning_alerts"] if kind == "organization" else []
+    assert getattr(role.as_node.properties, f"permissions_{scope}") == expected
+    if kind == "organization":
+        assert role.as_node.properties.permissions_organization == ["manage_security_products"]
     assert role.as_node.properties.permissions_unclassified == []
 
 
 @pytest.mark.parametrize("kind", ["organization", "enterprise"])
 @pytest.mark.parametrize("name", ["owners", "members"])
-def test_missing_synthesized_baseline_exports_empty_properties(kind, name):
+def test_synthesized_baseline_exports_only_confirmed_permissions(kind, name):
     role = make_role(kind, name=name, type="default", source="Default")
     properties = role.as_node.properties
     scopes = (
@@ -335,7 +338,8 @@ def test_missing_synthesized_baseline_exports_empty_properties(kind, name):
         else ["repository", "organization", "unclassified"]
     )
     for scope in scopes:
-        assert getattr(properties, f"permissions_{scope}") == []
+        expected = ["manage_security_products"] if kind == "organization" and name == "owners" and scope == "organization" else []
+        assert getattr(properties, f"permissions_{scope}") == expected
 
 
 def test_predefined_api_disagreement_exports_only_current_api_permissions():

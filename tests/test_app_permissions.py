@@ -96,6 +96,7 @@ def test_app_nodes_split_permissions_without_changing_collected_input(
         )
     else:
         asset = AppInstallation(
+            account={"id": 101},
             id=42,
             app_id=7,
             permissions=permissions,
