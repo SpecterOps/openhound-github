@@ -6,6 +6,7 @@ from openhound.core.app import OpenHound
 from openhound.core.collect import CollectContext
 from openhound.core.preproc import PreProcContext
 
+from .alert_lookup import load_alert_lookup
 from .lookup import GithubLookup
 from .transforms import transforms
 
@@ -57,6 +58,7 @@ def preproc(ctx: PreProcContext):
         openhound preproc github <input_path> lookup.duckdb
     """
     _reset_lookup_database(ctx.pipeline.output_file)
+    load_alert_lookup(ctx.pipeline.input_path, ctx.pipeline.output_file)
     return {
         "organizations": "organizations",
         "repositories": "repositories",
@@ -68,7 +70,6 @@ def preproc(ctx: PreProcContext):
         "repo_role_assignments": "repo_role_assignments",
         "branches": "branches",
         "repo_roles": "repo_roles",
-        "secret_scanning_alerts": "secret_scanning_alerts",
         "users": "users",
         "teams": "teams",
         "team_external_groups": "team_external_groups",

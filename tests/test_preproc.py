@@ -187,3 +187,100 @@ def test_preproc_loads_native_enterprise_team_members(tmp_path: Path) -> None:
         assert lookup.secret_scanning_access().teams_for_user("U_1") == frozenset(
             {"ET_NATIVE"}
         )
+
+
+def test_alert_lookup_projects_secrets_before_framework_load(tmp_path, monkeypatch):
+    from openhound.core.preproc import PreProcessor
+
+    secret_marker = "TEST_ONLY_RAW_SECRET_MUST_NOT_REACH_LOOKUP"
+    row = {
+        "number": 1,
+        "org_login": "acme",
+        "secret": secret_marker,
+        "resolution_comment": secret_marker,
+        "future_nested_detail": {"secret": secret_marker},
+        "repository": {
+            "id": 101,
+            "node_id": "R_1",
+            "private": False,
+            "unexpected_secret": secret_marker,
+            "owner": {
+                "type": "Organization",
+                "node_id": "O_1",
+                "unexpected_secret": secret_marker,
+            },
+        },
+    }
+    _write_resource_rows(tmp_path, "secret_scanning_alerts", [row])
+    lookup_file = tmp_path / "lookup.duckdb"
+    original_run = PreProcessor._run
+    checked = []
+
+    def verify_before_load(self, source, **kwargs):
+        assert "secret_scanning_alerts" not in source.resources
+        with duckdb.connect(str(lookup_file), read_only=True) as connection:
+            assert [
+                r[0]
+                for r in connection.execute(
+                    "DESCRIBE github.secret_scanning_alerts"
+                ).fetchall()
+            ] == ["number", "repository", "org_login"]
+            raw = connection.execute(
+                "SELECT to_json(t) FROM github.secret_scanning_alerts t"
+            ).fetchone()[0]
+            assert secret_marker not in raw
+            assert json.loads(raw) == {
+                "number": 1,
+                "org_login": "acme",
+                "repository": {
+                    "id": 101,
+                    "node_id": "R_1",
+                    "private": False,
+                    "owner": {"type": "Organization", "node_id": "O_1"},
+                },
+            }
+        checked.append(True)
+        return original_run(self, source, **kwargs)
+
+    monkeypatch.setattr(PreProcessor, "_run", verify_before_load)
+    preproc(tmp_path, lookup_file, progress=Progress.log)
+    assert checked == [True]
+    with duckdb.connect(str(lookup_file), read_only=True) as connection:
+        raw = connection.execute(
+            "SELECT to_json(t) FROM github.secret_scanning_alerts t"
+        ).fetchone()[0]
+        assert secret_marker not in raw
+        (target,) = GithubLookup(connection).secret_scanning_access().alerts
+        assert (
+            target.repo_database_id == 101
+            and target.private is False
+            and target.org_id == "O_1"
+        )
+    with gzip.open(
+        tmp_path / "secret_scanning_alerts" / "rows.jsonl.gz", "rt"
+    ) as stream:
+        assert json.loads(stream.readline())["secret"] == secret_marker
+
+
+def test_alert_lookup_projection_preserves_rows_and_missing_metadata(tmp_path):
+    from openhound_github.alert_lookup import load_alert_lookup
+
+    rows = [
+        {
+            "number": n,
+            "org_login": "acme",
+            "repository": None,
+            "secret": "TEST_ONLY_SECRET",
+        }
+        for n in range(1002)
+    ]
+    _write_resource_rows(tmp_path, "secret_scanning_alerts", rows)
+    lookup_file = tmp_path / "lookup.duckdb"
+    load_alert_lookup(tmp_path, lookup_file)
+    with duckdb.connect(str(lookup_file), read_only=True) as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM github.secret_scanning_alerts"
+        ).fetchone() == (1002,)
+        assert connection.execute(
+            "SELECT repository FROM github.secret_scanning_alerts LIMIT 1"
+        ).fetchone() == ("null",)

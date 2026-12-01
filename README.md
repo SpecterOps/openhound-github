@@ -284,14 +284,16 @@ identity components cause the record to be skipped. Existing collections already
 contain these numbers, so preprocessing/conversion is sufficient.
 
 Both installation and alert IDs change on upgrade. Legacy grant compatibility
-only resolves collected references; an additive import does not replace old
-nodes or their incident edges. Before upgrading, retain a recoverable graph
-backup and the prior collector/schema artifacts. Plan replacement of the old
-installation and alert nodes together with their incident edges, then import
-and validate the new graph. Deletion followed by import is not atomic and can
-leave a gap if interrupted. Downstream replacement and rollback have not been
-verified; validate the restore procedure in a test environment before a
-production replacement.
+resolves collected references; it does not remove previously imported nodes or
+their incident edges. Existing identities are left to age out under the downstream
+retention policy. Until retention removes them, additive imports can retain old identities
+and capability paths alongside the new ones.
+
+The lookup stores only alert identity, repository visibility/ownership, and
+organization context. Alert records are projected before database writes, so
+raw secret values and other alert details remain in the original collection.
+Rebuild existing lookup databases with preprocessing to apply this projection;
+previously created copies are not modified.
 
 Custom organization role management is unified across roles and credentials.
 `GH_WriteOrganizationCustomOrgRole` is derived from normalized
