@@ -70,9 +70,17 @@ def issuer_fact(issuer: str | None, scope: str | None = None) -> IssuerFact | No
 
     A null, empty, or whitespace-only issuer names no issuer. So does an issuer
     with a line break, because the library rejects both and one bad row would
-    stop the whole conversion. With a `scope`, a line break logs one warning.
+    stop the whole conversion. With a `scope`, a whitespace-only issuer or a
+    line break logs one warning. A null or empty issuer logs nothing: the scope
+    has no issuer.
     """
-    if issuer is None or not (entity_id := issuer.strip()):
+    if not issuer:
+        return None
+    if not (entity_id := issuer.strip()):
+        if scope:
+            logger.warning(
+                "Ignoring the SAML issuer of %s: it contains only whitespace", scope
+            )
         return None
     if "\n" in entity_id or "\r" in entity_id:
         if scope:

@@ -15,6 +15,7 @@ from openhound_github.models.saml_helpers import (
     DEFAULT_GITHUB_WEB_ORIGIN,
 )
 from openhound_github.models.saml_issuer import SamlIssuer
+from openhound_github.models.saml_producer import issuer_fact
 from openhound_github.models.saml_provider import SamlProvider
 from openhound_github.models.saml_service_provider import SamlServiceProvider
 
@@ -172,6 +173,17 @@ def test_blank_issuer_gives_no_issuer_node_and_no_trust_edge(issuer) -> None:
     }
     assert service_provider.as_node.kinds == ["SAML_ServiceProvider", "SAML"]
     assert acs.as_node.kinds == ["SAML_AssertionConsumerService", "SAML"]
+
+
+@pytest.mark.parametrize(
+    ("issuer", "logged"),
+    [(None, False), ("", False), ("  \t", True), ("https://a/\nb", True)],
+)
+def test_an_unusable_issuer_value_logs_a_warning(issuer, logged, caplog) -> None:
+    with caplog.at_level("WARNING"):
+        assert issuer_fact(issuer, scope="org acme") is None
+
+    assert ("org acme" in caplog.text) is logged
 
 
 def test_saml_identity_collection_requests_and_preserves_attributes() -> None:
