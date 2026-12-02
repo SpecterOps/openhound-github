@@ -10,6 +10,7 @@ from openhound_github.models.workflow import (
 )
 from openhound_github.models.workflow_job import WorkflowJob
 from openhound_github.models.workflow_step import WorkflowStep
+from openhound_github.workflow_reference_scope import WorkflowReferenceCandidate
 
 
 ORG_NODE_ID = "MDEyOk9yZ2FuaXphdGlvbjE="
@@ -753,8 +754,15 @@ def _org_reference_lookup() -> MagicMock:
     lookup.workflow_step_secret_reference_names.return_value = []
     lookup.repo_secret.return_value = None
     lookup.org_secret.return_value = ("DEPLOY_TOKEN",)
-    lookup.repo_variable.return_value = None
-    lookup.org_variable.return_value = ("DEPLOY_ENV",)
+    lookup.workflow_reference_candidates.side_effect = lambda kind, *_args, **_kwargs: (
+        WorkflowReferenceCandidate(
+            "organization",
+            f"GH_OrgSecret_{ORG_NODE_ID}_DEPLOY_TOKEN"
+            if kind == "secret"
+            else f"GH_OrgVariable_{ORG_NODE_ID}_DEPLOY_ENV",
+            None,
+        ),
+    )
     return lookup
 
 
@@ -776,21 +784,13 @@ def test_workflow_job_org_reference_edges_preserve_org_node_id_case() -> None:
     )
     job._lookup = _org_reference_lookup()
 
-    secret_edge = next(
-        edge for edge in job._uses_secret_edges if edge.end.kind == nk.ORG_SECRET
-    )
-    variable_edge = next(
-        edge for edge in job._uses_variable_edges if edge.end.kind == nk.ORG_VARIABLE
-    )
+    secret_edge = next(job._uses_secret_edges)
+    variable_edge = next(job._uses_variable_edges)
 
-    assert _matcher_values(secret_edge) == {
-        "name": "DEPLOY_TOKEN",
-        "environmentid": ORG_NODE_ID,
-    }
-    assert _matcher_values(variable_edge) == {
-        "name": "DEPLOY_ENV",
-        "environmentid": ORG_NODE_ID,
-    }
+    assert secret_edge.end.match_by == "id"
+    assert secret_edge.end.value == f"GH_OrgSecret_{ORG_NODE_ID}_DEPLOY_TOKEN"
+    assert variable_edge.end.match_by == "id"
+    assert variable_edge.end.value == f"GH_OrgVariable_{ORG_NODE_ID}_DEPLOY_ENV"
 
 
 def test_workflow_step_org_reference_edges_preserve_org_node_id_case() -> None:
@@ -809,18 +809,10 @@ def test_workflow_step_org_reference_edges_preserve_org_node_id_case() -> None:
     )
     step._lookup = _org_reference_lookup()
 
-    secret_edge = next(
-        edge for edge in step._uses_secret_edges if edge.end.kind == nk.ORG_SECRET
-    )
-    variable_edge = next(
-        edge for edge in step._uses_variable_edges if edge.end.kind == nk.ORG_VARIABLE
-    )
+    secret_edge = next(step._uses_secret_edges)
+    variable_edge = next(step._uses_variable_edges)
 
-    assert _matcher_values(secret_edge) == {
-        "name": "DEPLOY_TOKEN",
-        "environmentid": ORG_NODE_ID,
-    }
-    assert _matcher_values(variable_edge) == {
-        "name": "DEPLOY_ENV",
-        "environmentid": ORG_NODE_ID,
-    }
+    assert secret_edge.end.match_by == "id"
+    assert secret_edge.end.value == f"GH_OrgSecret_{ORG_NODE_ID}_DEPLOY_TOKEN"
+    assert variable_edge.end.match_by == "id"
+    assert variable_edge.end.value == f"GH_OrgVariable_{ORG_NODE_ID}_DEPLOY_ENV"

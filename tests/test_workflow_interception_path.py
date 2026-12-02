@@ -11,6 +11,7 @@ from openhound_github.models.runner import (
 from openhound_github.models.workflow_job import WorkflowJob
 from openhound_github.models.workflow_step import WorkflowStep
 from openhound_github.transforms import ensure_optional_input_tables
+from openhound_github.workflow_reference_scope import build_workflow_reference_scope
 
 
 def _cross_org_enterprise_runner_lookup() -> GithubLookup:
@@ -79,7 +80,8 @@ def _cross_org_enterprise_runner_lookup() -> GithubLookup:
     )
     connection.execute(
         "CREATE TABLE github.environment_secrets "
-        "(name VARCHAR, repository_node_id VARCHAR, environment_name VARCHAR)"
+        "(name VARCHAR, repository_node_id VARCHAR, environment_name VARCHAR, "
+        "environment_node_id VARCHAR)"
     )
     connection.execute(
         "CREATE TABLE github.environments "
@@ -129,6 +131,7 @@ def _cross_org_enterprise_runner_lookup() -> GithubLookup:
     connection.execute(
         "INSERT INTO github.environments VALUES ('prod', 'REPO_B')"
     )
+    build_workflow_reference_scope(connection, "github")
     return GithubLookup(connection)
 
 
@@ -241,7 +244,8 @@ def test_cross_org_enterprise_runner_interception_path_is_traversable() -> None:
     assert deploys_to.properties.traversable is False
     assert contains_step.properties.traversable is False
     assert uses_secret.properties.traversable is False
-    assert uses_secret.end.kind == nk.REPO_SECRET
+    assert uses_secret.end.match_by == "id"
+    assert uses_secret.end.value == "GH_Secret_REPO_B_DEPLOY_TOKEN"
     assert can_access_secret.end.kind == nk.REPO_SECRET
     assert {
         matcher.key: matcher.value

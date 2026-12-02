@@ -14,6 +14,10 @@ from openhound_github.app_installation_ids import (
 )
 from openhound_github.runner_ids import runner_group_node_id, runner_node_id
 from openhound_github.enterprise_team_ids import enterprise_team_node_id
+from openhound_github.workflow_reference_scope import (
+    WorkflowReferenceCandidate,
+    WorkflowReferenceKind,
+)
 
 
 _SCHEMA_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -1634,6 +1638,59 @@ class GithubLookup(LookupManager):
             """,
             [repo_node_id],
         )
+
+    @lru_cache
+    def workflow_reference_candidates(
+        self,
+        kind: WorkflowReferenceKind,
+        name: str,
+        repository_node_id: str,
+        environment_name: str | None = None,
+        *,
+        include_all_environments: bool = False,
+    ) -> tuple[WorkflowReferenceCandidate, ...]:
+        """Return same-name targets eligible for a repository and job environment."""
+        rows = self._find_all_objects(
+            f"""
+            WITH requested_targets AS (
+                SELECT *
+                FROM {self.schema}.workflow_reference_targets
+                WHERE kind = ? AND reference_name = upper(?)
+            )
+            SELECT scope, node_id, environment_name
+            FROM requested_targets
+            WHERE repository_node_id = ?
+              AND (scope = 'repository' OR ? OR environment_name = lower(?))
+            UNION ALL
+            SELECT target.scope, target.node_id, target.environment_name
+            FROM requested_targets AS target
+            JOIN {self.schema}.repositories AS repo
+              ON repo.node_id = ? AND lower(repo.org_login) = target.org_login
+            WHERE target.scope = 'organization'
+              AND (
+                  target.visibility = 'all'
+                  OR (target.visibility = 'private'
+                      AND repo.visibility IN ('private', 'internal'))
+                  OR (target.visibility = 'selected' AND EXISTS (
+                      SELECT 1
+                      FROM {self.schema}.workflow_reference_grants AS grant_row
+                      WHERE grant_row.kind = target.kind
+                        AND grant_row.reference_name = target.reference_name
+                        AND grant_row.org_login = target.org_login
+                        AND grant_row.repository_node_id = repo.node_id
+                  ))
+              )
+            """,
+            [
+                kind,
+                name,
+                repository_node_id,
+                include_all_environments,
+                environment_name,
+                repository_node_id,
+            ],
+        )
+        return tuple(WorkflowReferenceCandidate(*row) for row in rows)
 
     @lru_cache
     def org_secret(self, secret_name: str, org_login: str):

@@ -1,6 +1,7 @@
 import duckdb
 
 from openhound_github.branch_creation import branch_creation_restriction
+from openhound_github.workflow_reference_scope import build_workflow_reference_scope
 
 
 def ensure_optional_input_tables(
@@ -764,3 +765,4 @@ def transforms(con: duckdb.DuckDBPyConnection, schema: str = "github") -> None:
     actor_branch_gates(con, schema)
     branch_creation_eligibility(con, schema)
     role_can_create_branch(con, schema)
+    build_workflow_reference_scope(con, schema)
