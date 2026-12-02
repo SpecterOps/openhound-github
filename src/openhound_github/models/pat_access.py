@@ -1,9 +1,13 @@
-"""Non-traversable access-scope metadata shared by PATs and pending requests."""
+"""Repository scope and protection capabilities shared by PAT models."""
+
+from collections.abc import Iterable
 
 from openhound.core.models.entries_dataclass import Edge, EdgePath, EdgeProperties
 
 from openhound_github.kinds import edges as ek
+from openhound_github.kinds import nodes as nk
 from openhound_github.lookup import GithubLookup
+from openhound_github.models.repository_role_access import EDIT_REPO_PROTECTIONS
 from openhound_github.models.scope import (
     ALL_REPOSITORIES_SCOPE,
     REPOSITORY_SCOPE_TYPE,
@@ -40,3 +44,39 @@ def pat_access_edges(
             end=EdgePath(value=target, match_by="id"),
             properties=EdgeProperties(traversable=False),
         )
+
+
+def pat_protection_edit_edges(
+    lookup: GithubLookup,
+    *,
+    token_id: str,
+    owner_id: str,
+    repositories: Iterable[str],
+    contents_write: bool,
+):
+    """Intersect credential grants with effective owner authority on each repository."""
+    access = lookup.repository_role_access()
+    owner = (nk.USER, owner_id)
+    for repository_id in sorted(repositories):
+        if not access.has_repository_permission(
+            owner, EDIT_REPO_PROTECTIONS, repository_id
+        ):
+            continue
+
+        targets = [repository_id]
+        if contents_write and access.has_repository_permission(
+            owner, "write_repo_contents", repository_id
+        ):
+            targets.extend(
+                branch_id
+                for (branch_id,) in lookup.branches_with_resolved_protection_rule(
+                    repository_id
+                )
+            )
+        for target_id in targets:
+            yield Edge(
+                kind=ek.CAN_EDIT_PROTECTION,
+                start=EdgePath(value=token_id, match_by="id"),
+                end=EdgePath(value=target_id, match_by="id"),
+                properties=EdgeProperties(traversable=True),
+            )

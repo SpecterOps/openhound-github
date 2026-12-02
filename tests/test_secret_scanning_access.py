@@ -9,6 +9,7 @@ import pytest
 
 from openhound_github.app_installation_ids import app_installation_node_id
 from openhound_github.kinds import edges as ek
+from openhound_github.kinds import nodes as nk
 from openhound_github.lookup import GithubLookup
 from openhound_github.models.app_installation import AppInstallation
 from openhound_github.models.classic_personal_access_token import (
@@ -200,6 +201,98 @@ def lookup():
         yield GithubLookup(con)
 
 
+def test_repository_permission_resolution_uses_scoped_roles_and_parent_teams(lookup):
+    lookup.client.execute(
+        "INSERT INTO github.repo_role_assignments (node_id, assignee_type, repo_node_id, role_name) "
+        "VALUES ('T_PARENT', 'team', 'R_1', 'inherited')"
+    )
+    insert(lookup.client, "teams", dict(id="T_CHILD", parent_team={"id": "T_PARENT"}))
+    insert(lookup.client, "team_members", dict(id="U_4", team_id="T_CHILD"))
+
+    has_permission = lookup.repository_role_access().has_repository_permission
+    permission = "edit_repo_protections"
+    custom_role = role_node_id("repository", 1, 78, builtin=False)
+
+    for principal in (
+        (nk.USER, "U_4"),
+        (nk.TEAM, "T_CHILD"),
+        (nk.TEAM, "T_PARENT"),
+        (nk.REPO_ROLE, custom_role),
+    ):
+        assert has_permission(principal, permission, "R_1")
+        assert not has_permission(principal, permission, "R_2")
+    assert has_permission((nk.USER, "U_1"), permission, "R_2")
+    assert not has_permission((nk.USER, "U_1"), permission, "R_3")
+    assert not has_permission((nk.USER, "U_3"), permission, "R_1")
+    assert has_permission((nk.USER, "U_3"), VIEW, "R_1")
+
+
+@pytest.mark.parametrize("has_org_base_role", [False, True])
+def test_organization_owner_inherits_protection_edits_through_role_edges(
+    lookup, has_org_base_role
+):
+    if has_org_base_role:
+        insert(
+            lookup.client,
+            "org_roles",
+            dict(
+                id=45,
+                name="all_repo_admin",
+                type="custom",
+                source="Predefined",
+                base_role="admin",
+                org_login="Acme",
+                org_node_id="O_1",
+                permissions=[],
+            ),
+        )
+    role = OrgRole(
+        id=1,
+        name="owners",
+        type="default",
+        base_role="admin",
+        permissions=[],
+        org_node_id="O_1",
+        org_login="Acme",
+        created_at=NOW,
+    )
+    role._lookup = lookup
+
+    edges = list(role.edges)
+    assert all(edge.kind != ek.CAN_EDIT_PROTECTION for edge in edges)
+    inherited = [edge for edge in edges if edge.kind == ek.HAS_BASE_ROLE]
+    if has_org_base_role:
+        expected = {role_node_id("organization", 101, 45, builtin=False)}
+    else:
+        expected = {
+            role_node_id("repository", repo_id, "admin", builtin=True)
+            for repo_id in (1, 2)
+        }
+    assert {edge.end.value for edge in inherited} == expected
+    assert all(edge.start.value == role.node_id for edge in inherited)
+    assert all(edge.properties.traversable for edge in inherited)
+
+
+def test_organization_role_emits_protection_edges_for_its_direct_grant(lookup):
+    role = OrgRole(
+        id=45,
+        name="Protection Editor",
+        type="custom",
+        permissions=["edit_repo_protections"],
+        org_node_id="O_1",
+        org_login="Acme",
+        created_at=NOW,
+    )
+    role._lookup = lookup
+
+    protection_edges = [edge for edge in role.edges if edge.kind == ek.CAN_EDIT_PROTECTION]
+    assert {edge.end.value for edge in protection_edges} == {"R_1", "R_2"}
+    assert all(edge.start.value == role.node_id for edge in protection_edges)
+    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(not edge.properties.composed for edge in protection_edges)
+    assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
+
+
 def credential(lookup, kind="fine", **overrides):
     data = {
         "fine": dict(
@@ -238,6 +331,233 @@ def credential(lookup, kind="fine", **overrides):
     }[kind].model_validate({**data, **overrides})
     item._lookup = lookup
     return item
+
+
+@pytest.mark.parametrize(
+    ("selection", "grant_repositories", "overrides", "expected"),
+    [
+        ("all", [], {}, {"R_1"}),
+        ("selected", ["R_1", "R_2"], {}, {"R_1"}),
+        ("subset", ["R_1"], {}, {"R_1"}),
+        ("selected", ["R_2"], {}, set()),
+        ("selected", [], {}, set()),
+        (
+            "all",
+            [],
+            {"owner": dict(id=3, node_id="U_3", login="reader", type="User")},
+            set(),
+        ),
+        (
+            "all",
+            [],
+            {"owner": dict(id=4, node_id="", login="editor", type="User")},
+            set(),
+        ),
+        ("all", [], {"permissions": {"repository": {"administration": "read"}}}, set()),
+        (
+            "all",
+            [],
+            {"permissions": {"organization": {"organization_administration": "write"}}},
+            set(),
+        ),
+        ("all", [], {"token_expired": True}, set()),
+        ("all", [], {"expires_at": NOW - timedelta(days=1)}, set()),
+        (
+            "all",
+            [],
+            {"token_expires_at": (NOW - timedelta(days=1)).replace(tzinfo=None)},
+            set(),
+        ),
+    ],
+    ids=[
+        "all-repository-grant",
+        "selected-capped-by-owner",
+        "legacy-subset",
+        "owner-repository-excluded",
+        "selected-grant-missing",
+        "owner-lacks-permission",
+        "owner-identity-missing",
+        "read-only",
+        "wrong-permission-scope",
+        "expired-flag",
+        "grant-expired",
+        "token-expired",
+    ],
+)
+def test_fine_grained_pat_protection_edits_require_both_token_and_owner_grants(
+    lookup, selection, grant_repositories, overrides, expected
+):
+    insert(
+        lookup.client,
+        "repo_role_assignments",
+        dict(
+            node_id="U_4",
+            assignee_type="user",
+            repo_node_id="R_1",
+            role_name="inherited",
+        ),
+    )
+    for repo_id in grant_repositories:
+        insert(
+            lookup.client,
+            "pat_repo_access",
+            dict(pat_id=10, node_id=repo_id, org_login="ACME"),
+        )
+    settings = {
+        "repository_selection": selection,
+        "permissions": {"repository": {"administration": "write"}},
+        "owner": dict(id=4, node_id="U_4", login="editor", type="User"),
+        **overrides,
+    }
+    item = credential(lookup, **settings)
+
+    protection_edges = [
+        edge for edge in item.edges if edge.kind == ek.CAN_EDIT_PROTECTION
+    ]
+
+    assert {edge.end.value for edge in protection_edges} == expected
+    assert len(protection_edges) == len(expected)
+    assert all(edge.start.value == item.node_id for edge in protection_edges)
+    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(not edge.properties.composed for edge in protection_edges)
+    assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
+
+
+@pytest.mark.parametrize(
+    ("contents_grant", "owner_role", "expected"),
+    [
+        ("write", "inherited", {"R_1", "B_PROTECTED"}),
+        ("read", "inherited", {"R_1"}),
+        (None, "inherited", {"R_1"}),
+        ("write", "edit_only", {"R_1"}),
+        ("write", "read", set()),
+    ],
+)
+def test_fine_grained_pat_branch_protection_edges_require_contents_write(
+    lookup, contents_grant, owner_role, expected
+):
+    insert(
+        lookup.client,
+        "repo_roles",
+        dict(
+            id=79,
+            name="edit_only",
+            type="custom",
+            permissions=["edit_repo_protections"],
+            repository_node_id="R_1",
+            org_login="Acme",
+        ),
+    )
+    insert(
+        lookup.client,
+        "repo_role_assignments",
+        dict(node_id="U_4", assignee_type="user", repo_node_id="R_1", role_name=owner_role),
+    )
+    for branch_id, rule in [
+        ("B_PROTECTED", {"id": "RULE_1"}),
+        ("B_DANGLING", {"id": "MISSING_RULE"}),
+        ("B_UNPROTECTED", None),
+    ]:
+        insert(
+            lookup.client,
+            "branches",
+            dict(id=branch_id, repository_node_id="R_1", branch_protection_rule=rule),
+        )
+    insert(
+        lookup.client,
+        "branch_protection_rules",
+        dict(id="RULE_1", repository_node_id="R_1"),
+    )
+    grants = {"administration": "write"}
+    if contents_grant is not None:
+        grants["contents"] = contents_grant
+    item = credential(
+        lookup,
+        permissions={"repository": grants},
+        owner=dict(id=4, node_id="U_4", login="editor", type="User"),
+    )
+
+    protection_edges = [
+        edge for edge in item.edges if edge.kind == ek.CAN_EDIT_PROTECTION
+    ]
+
+    assert {edge.end.value for edge in protection_edges} == expected
+    assert len(protection_edges) == len(expected)
+    assert all(edge.start.value == item.node_id for edge in protection_edges)
+    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(not edge.properties.composed for edge in protection_edges)
+    assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, {"R_1", "B_1", "R_2", "B_2"}),
+        ({"scopes": ["public_repo"]}, {"R_2", "B_2"}),
+        ({"scopes": ["public_repo"], "owner_id": 4}, {"R_2"}),
+        ({"scopes": ["repo"], "owner_id": 4}, {"R_1", "B_1", "R_2"}),
+        ({"scopes": ["security_events"]}, set()),
+        ({"owner_id": 3}, set()),
+        ({"owner_id": 999}, set()),
+        ({"authorized_organizations": ["Other"]}, set()),
+        ({"authorized_organizations": [], "enterprise_authorized": True}, set()),
+        ({"authorized_organizations": ["Acme", "acME"]}, {"R_1", "B_1", "R_2", "B_2"}),
+        ({"credential_state": "revoked"}, set()),
+        ({"expires_at": NOW - timedelta(days=1)}, set()),
+    ],
+)
+def test_classic_pat_protection_edits_use_scope_authorization_and_owner_permissions(
+    lookup, overrides, expected
+):
+    lookup.client.execute("""
+        INSERT INTO github.repo_roles (id, name, type, permissions, repository_node_id, org_login)
+          VALUES (79, 'edit_only', 'custom', '["edit_repo_protections"]', 'R_2', 'Acme');
+        INSERT INTO github.repo_role_assignments (node_id, assignee_type, repo_node_id, role_name)
+          VALUES ('U_4', 'user', 'R_1', 'inherited'), ('U_4', 'user', 'R_2', 'edit_only');
+        INSERT INTO github.branch_protection_rules (id, repository_node_id)
+          VALUES ('RULE_1', 'R_1'), ('RULE_2', 'R_2');
+        INSERT INTO github.branches (id, repository_node_id, branch_protection_rule)
+          VALUES ('B_1', 'R_1', '{"id":"RULE_1"}'), ('B_2', 'R_2', '{"id":"RULE_2"}'),
+            ('B_WRONG_REPO', 'R_2', '{"id":"RULE_1"}'), ('B_UNPROTECTED', 'R_2', NULL);
+    """)
+    settings = {"scopes": ["repo"], "owner_id": 1, **overrides}
+    item = credential(lookup, "classic", **settings)
+
+    protection_edges = [
+        edge for edge in item.edges if edge.kind == ek.CAN_EDIT_PROTECTION
+    ]
+
+    assert {edge.end.value for edge in protection_edges} == expected
+    assert len(protection_edges) == len(expected)
+    assert all(edge.start.value == item.node_id for edge in protection_edges)
+    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(not edge.properties.composed for edge in protection_edges)
+    assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
+
+
+@pytest.mark.parametrize(
+    ("visibility", "private", "expected"),
+    [
+        ("internal", False, set()),
+        ("private", False, set()),
+        ("public", True, set()),
+        (None, None, set()),
+        (None, False, {"R_2"}),
+    ],
+)
+def test_classic_public_repo_protection_edge_requires_positive_public_evidence(
+    lookup, visibility, private, expected
+):
+    lookup.client.execute("ALTER TABLE github.repositories ADD COLUMN private BOOLEAN")
+    lookup.client.execute(
+        "UPDATE github.repositories SET visibility = ?, private = ? WHERE node_id = 'R_2'",
+        [visibility, private],
+    )
+    item = credential(lookup, "classic", scopes=["public_repo"], owner_id=1)
+
+    assert {
+        edge.end.value for edge in item.edges if edge.kind == ek.CAN_EDIT_PROTECTION
+    } == expected
 
 
 def edges(item):

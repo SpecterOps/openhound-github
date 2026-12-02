@@ -127,7 +127,7 @@ graph LR
     n5 -.->|GH_EditRepoAnnouncementBanners| n1
     n5 -.->|GH_EditRepoCustomPropertiesValues| n1
     n5 -.->|GH_EditRepoMetadata| n1
-    n5 -.->|GH_EditRepoProtections| n1
+    n5 -->|GH_CanEditProtection| n1
     n5 -.->|GH_JumpMergeQueue| n1
     n5 -.->|GH_ManageDeployKeys| n1
     n5 -.->|GH_ManageDiscussionBadges| n1

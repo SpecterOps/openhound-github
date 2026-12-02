@@ -8,6 +8,7 @@ import duckdb
 import pytest
 
 from openhound_github.kinds import edges as ek
+from openhound_github.kinds import nodes as nk
 from openhound_github.lookup import GithubLookup
 from openhound_github.models.app_installation import AppInstallation
 from openhound_github.models.classic_personal_access_token import (
@@ -176,6 +177,49 @@ def test_team_and_parent_team_assignments_confer_owner_authority(lookup, kind):
     assert len(capability_edges(asset(kind, lookup))) == 1
 
 
+def test_organization_permission_resolves_users_teams_and_roles_within_their_scope(
+    lookup,
+):
+    assign(lookup, role_id=None)
+    lookup.client.execute(
+        """INSERT INTO github.teams (id, parent_team)
+        VALUES ('CHILD', '{"id":"PARENT"}')"""
+    )
+    lookup.client.execute(
+        """INSERT INTO github.org_role_teams
+        (node_id, org_role_name, org_login, org_role_id)
+        VALUES ('PARENT', 'manager', 'Acme', 42)"""
+    )
+    role = asset("role", lookup)
+    has_permission = lookup.repository_role_access().has_organization_permission
+
+    for principal in ((nk.USER, "U_1"), (nk.TEAM, "CHILD"), (nk.ORG_ROLE, role.node_id)):
+        assert has_permission(principal, ROLE_PERMISSION, "O_1")
+        assert not has_permission(principal, ROLE_PERMISSION, "O_2")
+    assert not has_permission((nk.REPO_ROLE, role.node_id), ROLE_PERMISSION, "O_1")
+
+
+def test_repository_base_role_does_not_grant_organization_authority(lookup):
+    lookup.client.execute("""
+        ALTER TABLE github.repo_roles ADD COLUMN type VARCHAR;
+        ALTER TABLE github.repo_roles ADD COLUMN org_login VARCHAR;
+        INSERT INTO github.repositories (node_id, database_id, org_login)
+        VALUES ('R_1', 101, 'Acme');
+        INSERT INTO github.repo_roles (id, name, repository_node_id, permissions, type, org_login)
+        VALUES (1, 'admin', 'R_1', '[]', 'default', 'Acme');
+        INSERT INTO github.users (id, login, role, org_login)
+        VALUES ('U_1', 'alice', 'ADMIN', 'Acme');
+    """)
+    principal = (nk.USER, "U_1")
+    access = lookup.repository_role_access()
+
+    assert access.has_repository_permission(principal, "edit_repo_protections", "R_1")
+    assert not access.has_organization_permission(principal, "edit_repo_protections", "O_1")
+    assert not access.has_organization_permission(principal, ROLE_PERMISSION, "O_1")
+    assert capability_edges(asset("fine_grained", lookup)) == []
+    assert capability_edges(asset("classic", lookup)) == []
+
+
 @pytest.mark.parametrize("kind", ["role", "installation", "fine_grained", "classic"])
 def test_read_only_grants_do_not_emit_management_edges(lookup, kind):
     assign(lookup)
@@ -281,7 +325,7 @@ def test_collected_owner_baseline_uses_properties_not_name_shortcut(lookup, kind
         [json.dumps([{"name": ROLE_PERMISSION}])],
     )
     lookup.role_permission_catalog.cache_clear()
-    lookup.organization_role_permissions_for_user.cache_clear()
+    lookup.repository_role_access.cache_clear()
     assert len(capability_edges(item)) == 1
 
 

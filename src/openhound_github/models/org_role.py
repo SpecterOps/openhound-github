@@ -22,6 +22,7 @@ from openhound_github.models.scope import (
     scope_node_id,
 )
 from openhound_github.models.app_management import app_management_edges
+from openhound_github.models.repository_role_access import EDIT_REPO_PROTECTIONS
 
 _ALL_REPO_PERMISSIONS = ("read", "triage", "write", "maintain", "admin")
 
@@ -124,6 +125,13 @@ class GHOrgRoleProperties(GHNodeProperties):
     edges=[
         EdgeDef(
             start=nk.ORG_ROLE,
+            end=nk.REPOSITORY,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="Role can edit branch or tag protections across its organization",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.ORG_ROLE,
             end=nk.ORGANIZATION,
             kind=ek.WRITE_ORGANIZATION_CUSTOM_ORG_ROLE,
             description="Role permissions allow managing custom organization role definitions",
@@ -162,6 +170,13 @@ class GHOrgRoleProperties(GHNodeProperties):
             end=nk.ORG_ROLE,
             kind=ek.HAS_BASE_ROLE,
             description="Role inherits base role",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.ORG_ROLE,
+            end=nk.REPO_ROLE,
+            kind=ek.HAS_BASE_ROLE,
+            description="Role inherits a repository base role when the organization-wide base role is unavailable",
             traversable=True,
         ),
         EdgeDef(
@@ -319,6 +334,22 @@ class OrgRole(BaseAsset):
         )
 
     @property
+    def _protection_edit_capability_edges(self):
+        if EDIT_REPO_PROTECTIONS not in (
+            self._permission_properties["permissions_repository"] or ()
+        ):
+            return
+        access = self._lookup.repository_role_access()
+        role_id = self.node_id
+        for repository_id in sorted(access.organization_repositories(self.org_node_id)):
+            yield Edge(
+                kind=ek.CAN_EDIT_PROTECTION,
+                start=EdgePath(value=role_id, match_by="id"),
+                end=EdgePath(value=repository_id, match_by="id"),
+                properties=EdgeProperties(traversable=True),
+            )
+
+    @property
     def _can_create_repos_edge(self):
         if self.type == "default" and (self.name == "owners" or self.name == "members"):
             creation_flags = self._lookup.members_can_create_repository(
@@ -368,17 +399,38 @@ class OrgRole(BaseAsset):
                     properties=EdgeProperties(traversable=False),
                 )
 
-    @property
-    def _owners_edge(self):
-        if self.type == "default" and self.name == "owners":
-            base_node_id = self._lookup.org_role_node_id(self.org_node_id, "all_repo_admin")
-            if base_node_id:
+    def _repository_base_role_edges(self, base_role: str):
+        role_id = self.node_id
+        base_node_id = self._lookup.org_role_node_id(
+            self.org_node_id, f"all_repo_{base_role}"
+        )
+        if base_node_id:
+            yield Edge(
+                start=EdgePath(value=role_id, match_by="id"),
+                end=EdgePath(value=base_node_id, match_by="id"),
+                kind=ek.HAS_BASE_ROLE,
+                properties=EdgeProperties(traversable=True),
+            )
+            return
+
+        if base_role not in _ALL_REPO_PERMISSIONS:
+            return
+        access = self._lookup.repository_role_access()
+        for repository_id in sorted(access.organization_repositories(self.org_node_id)):
+            for role in access.repository_roles_by_name.get(
+                (self.org_node_id, repository_id, base_role), ()
+            ):
                 yield Edge(
-                    start=EdgePath(value=self.node_id, match_by="id"),
-                    end=EdgePath(value=base_node_id, match_by="id"),
+                    start=EdgePath(value=role_id, match_by="id"),
+                    end=EdgePath(value=role.node_id, match_by="id"),
                     kind=ek.HAS_BASE_ROLE,
                     properties=EdgeProperties(traversable=True),
                 )
+
+    @property
+    def _owners_edge(self):
+        if self.type == "default" and self.name == "owners":
+            yield from self._repository_base_role_edges("admin")
 
             yield Edge(
                 kind=ek.INVITE_MEMBER,
@@ -421,37 +473,13 @@ class OrgRole(BaseAsset):
                 properties=EdgeProperties(traversable=False),
             )
             if self.base_role and self.base_role != "none":
-                base_node_id = self._lookup.org_role_node_id(
-                    self.org_node_id, f"all_repo_{self.base_role}"
-                )
-                if base_node_id:
-                    yield Edge(
-                        kind=ek.HAS_BASE_ROLE,
-                        start=EdgePath(value=self.node_id, match_by="id"),
-                        end=EdgePath(
-                            value=base_node_id,
-                            match_by="id",
-                        ),
-                        properties=EdgeProperties(traversable=True),
-                    )
+                yield from self._repository_base_role_edges(self.base_role)
 
     @property
     def _custom_edges(self):
         if self.type == "custom":
             if self.base_role and self.base_role in _ALL_REPO_PERMISSIONS:
-                base_node_id = self._lookup.org_role_node_id(
-                    self.org_node_id, f"all_repo_{self.base_role}"
-                )
-                if base_node_id:
-                    yield Edge(
-                        kind=ek.HAS_BASE_ROLE,
-                        start=EdgePath(value=self.node_id, match_by="id"),
-                        end=EdgePath(
-                            value=base_node_id,
-                            match_by="id",
-                        ),
-                        properties=EdgeProperties(traversable=True),
-                    )
+                yield from self._repository_base_role_edges(self.base_role)
             for perm in self.permissions:
                 edge_definition = _ORG_PERMISSION_EDGES.get(perm)
                 if edge_definition:
@@ -476,6 +504,7 @@ class OrgRole(BaseAsset):
     def edges(self):
         yield from self._contains_edge
         yield from self._repository_scope_edges
+        yield from self._protection_edit_capability_edges
         yield from self._owners_edge
         yield from self._members_edge
         yield from self._can_create_repos_edge

@@ -1,5 +1,6 @@
 from role_id_helpers import configure_role_ids
 import duckdb
+import pytest
 from unittest.mock import MagicMock
 
 from openhound_github.kinds import edges as ek
@@ -24,7 +25,7 @@ def _make_repo_role() -> RepoRole:
     lookup.unprotected_branches.return_value = [("B_feature",)]
     lookup._write_admin_bypass.return_value = [("B_protected",)]
     lookup.role_can_create_branch.return_value = "R_1"
-    lookup.branches_with_bpr.return_value = [("B_protected",)]
+    lookup.branches_with_resolved_protection_rule.return_value = [("B_protected",)]
     role._lookup = lookup
     return role
 
@@ -59,13 +60,15 @@ def test_repo_role_branch_edges_require_collected_default_branch() -> None:
     edges = list(role.edges)
 
     assert not any(
-        edge.kind in {ek.CAN_WRITE_BRANCH, ek.CAN_CREATE_BRANCH, ek.CAN_EDIT_PROTECTION}
-        for edge in edges
+        edge.kind in {ek.CAN_WRITE_BRANCH, ek.CAN_CREATE_BRANCH} for edge in edges
     )
+    assert [
+        edge.end.value for edge in edges if edge.kind == ek.CAN_EDIT_PROTECTION
+    ] == ["R_1", "B_protected"]
     role._lookup.unprotected_branches.assert_not_called()
     role._lookup._write_admin_bypass.assert_not_called()
     role._lookup.role_can_create_branch.assert_not_called()
-    role._lookup.branches_with_bpr.assert_not_called()
+    role._lookup.branches_with_resolved_protection_rule.assert_called_once_with("R_1")
 
 
 def test_repo_role_branch_edges_emit_after_default_branch_is_collected() -> None:
@@ -79,6 +82,99 @@ def test_repo_role_branch_edges_emit_after_default_branch_is_collected() -> None
         ek.CAN_CREATE_BRANCH,
         ek.CAN_EDIT_PROTECTION,
     }
+    assert {
+        edge.end.value for edge in edges if edge.kind == ek.CAN_EDIT_PROTECTION
+    } == {"R_1", "B_protected"}
+    protection_edges = [edge for edge in edges if edge.kind == ek.CAN_EDIT_PROTECTION]
+    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(not edge.properties.composed for edge in protection_edges)
+    assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
+
+
+@pytest.mark.parametrize(
+    "target_type, expected", [("Repository", True), ("Organization", False)]
+)
+def test_repo_protection_edit_uses_normalized_permission(target_type, expected) -> None:
+    role = _make_repo_role().model_copy(
+        update={
+            "name": "protection_editor",
+            "type": "custom",
+            "base_role": "write",
+            "permissions": ["edit_repo_protections"],
+        }
+    )
+    role._lookup.role_permission_catalog.return_value = (
+        {"edit_repo_protections": target_type},
+        None,
+    )
+    role._lookup.repository_default_branch_collected.return_value = False
+    role._lookup.repository_role_access().has_repository_permission.return_value = False
+
+    edges = [edge for edge in role.edges if edge.kind == ek.CAN_EDIT_PROTECTION]
+
+    assert [edge.end.value for edge in edges] == (["R_1"] if expected else [])
+    assert all(edge.properties.traversable for edge in edges)
+
+
+@pytest.mark.parametrize(
+    ("direct", "inherited", "expected"),
+    [
+        (["edit_repo_protections"], [], {"R_1"}),
+        (["write_repo_contents"], [], set()),
+        (["edit_repo_protections", "write_repo_contents"], [], {"R_1", "B_protected"}),
+        (["edit_repo_protections"], ["write_repo_contents"], {"R_1", "B_protected"}),
+        (["write_repo_contents"], ["edit_repo_protections"], {"B_protected"}),
+        (
+            ["write_repo_contents"],
+            ["edit_repo_protections", "write_repo_contents"],
+            set(),
+        ),
+    ],
+)
+def test_custom_role_combines_direct_and_inherited_branch_edit_permissions(
+    direct, inherited, expected
+) -> None:
+    role = _make_repo_role().model_copy(
+        update={
+            "id": 2,
+            "name": "protection_editor",
+            "type": "custom",
+            "base_role": "custom_base",
+            "permissions": direct,
+        }
+    )
+    role._lookup.repository_default_branch_collected.return_value = False
+    access = role._lookup.repository_role_access()
+    access.has_repository_permission.side_effect = (
+        lambda principal, permission, repo_id: permission in inherited
+    )
+
+    assert {
+        edge.end.value for edge in role.edges if edge.kind == ek.CAN_EDIT_PROTECTION
+    } == expected
+
+
+def test_branch_protection_rule_must_resolve_in_the_same_repository() -> None:
+    with duckdb.connect(":memory:") as connection:
+        connection.execute("CREATE SCHEMA github")
+        connection.execute("""
+            CREATE TABLE github.branches
+                (id VARCHAR, repository_node_id VARCHAR, branch_protection_rule JSON);
+            CREATE TABLE github.branch_protection_rules
+                (id VARCHAR, repository_node_id VARCHAR);
+            INSERT INTO github.branches VALUES
+                ('B_VALID', 'R_1', '{"id":"RULE_1"}'),
+                ('B_MISSING', 'R_1', '{"id":"MISSING"}'),
+                ('B_FOREIGN', 'R_1', '{"id":"RULE_2"}'),
+                ('B_UNPROTECTED', 'R_1', NULL),
+                ('B_OTHER', 'R_2', '{"id":"RULE_2"}');
+            INSERT INTO github.branch_protection_rules VALUES
+                ('RULE_1', 'R_1'), ('RULE_2', 'R_2');
+        """)
+
+        assert GithubLookup(connection).branches_with_resolved_protection_rule(
+            "R_1"
+        ) == [("B_VALID",)]
 
 
 def test_actor_branch_write_edges_require_collected_default_branch() -> None:

@@ -9,6 +9,9 @@ GH_CanReadSecretScanningAlert only for alerts in this role’s repository.
 Inherited authority continues through role inheritance; credential evaluation
 resolves it from collected role definitions and assignments.
 
+A direct `edit_repo_protections` grant is recorded in `permissions_repository`.
+Follow `GH_CanEditProtection` to the repository or a qualifying protected branch.
+
 ## Properties
 
 | Property | Type | Description |
@@ -39,7 +42,7 @@ graph LR
     n4["GH_SecretScanningAlert"]
     n5["GH_Team"]
     n6["GH_User"]
-    n0 -.->|GH_CanEditProtection| n1
+    n0 -->|GH_CanEditProtection| n1
     n0 -->|GH_CanPwnRequest| n1
     n0 -.->|GH_CanWriteBranch| n1
     n0 -->|GH_CanDeployToEnvironment| n2
@@ -70,7 +73,7 @@ graph LR
     n0 -.->|GH_EditRepoAnnouncementBanners| n3
     n0 -.->|GH_EditRepoCustomPropertiesValues| n3
     n0 -.->|GH_EditRepoMetadata| n3
-    n0 -.->|GH_EditRepoProtections| n3
+    n0 -->|GH_CanEditProtection| n3
     n0 -.->|GH_JumpMergeQueue| n3
     n0 -.->|GH_ManageDeployKeys| n3
     n0 -.->|GH_ManageDiscussionBadges| n3

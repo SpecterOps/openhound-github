@@ -101,6 +101,20 @@ class Account(BaseModel):
             description="Installation grants allow managing custom organization role definitions",
             traversable=True,
         ),
+        EdgeDef(
+            start=nk.APP_INSTALLATION,
+            end=nk.REPOSITORY,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="Installation grants allow editing repository branch or tag protections",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.APP_INSTALLATION,
+            end=nk.BRANCH,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="Installation grants allow editing the branch protection rule and writing repository contents",
+            traversable=True,
+        ),
         *[
             EdgeDef(
                 start=nk.APP_INSTALLATION,
@@ -344,8 +358,45 @@ class AppInstallation(BaseAsset):
         )
 
     @property
+    def _can_edit_protection_edges(self):
+        if (
+            self.target_type != "Organization"
+            or self.suspended_at is not None
+            or self.permissions.get("administration") != "write"
+            or self.repository_selection not in {"all", "selected"}
+        ):
+            return
+
+        installation_id = self.node_id
+        repositories = self._lookup.repository_role_access().repository_scope(
+            org_id=self.org_node_id,
+            selection=self.repository_selection,
+            access_rows="app_installation_repo_access",
+            principal_id=installation_id,
+            id_field="installation_node_id",
+            repository_field="repository_database_id",
+        )
+        contents_write = self.permissions.get("contents") == "write"
+        for repository_id in sorted(repositories):
+            targets = [repository_id]
+            if contents_write:
+                targets.extend(
+                    branch_id
+                    for (branch_id,) in self._lookup.branches_with_resolved_protection_rule(
+                        repository_id
+                    )
+                )
+            for target_id in targets:
+                yield Edge(
+                    kind=ek.CAN_EDIT_PROTECTION,
+                    start=EdgePath(value=installation_id, match_by="id"),
+                    end=EdgePath(value=target_id, match_by="id"),
+                    properties=EdgeProperties(traversable=True),
+                )
+
+    @property
     def edges(self):
-        """Yield containment, parent app, and target/repository access scope."""
+        """Yield containment, parent app, access scope, and granted capabilities."""
         if self.node_id is None:
             return
         if self.environment_node_id:
@@ -368,6 +419,7 @@ class AppInstallation(BaseAsset):
         )
         yield from self._can_access_edges
         yield from self._can_create_branch_edges
+        yield from self._can_edit_protection_edges
 
 
 @dataclass
