@@ -48,6 +48,7 @@ class GHPersonalAccessTokenProperties(GHNodeProperties):
         environment_name: The name of the environment (GitHub organization) where the token has access.
         owner_id: The GitHub ID of the token owner.
         owner_node_id: The GraphQL node ID of the token owner.
+        expires_at: An additional expiration bound when present in collected data.
         token_expires_at: The ISO 8601 timestamp of when the token expires.
         permissions_organization: Granted organization permissions as permission:access values.
         permissions_repository: Granted repository permissions as permission:access values.
@@ -66,6 +67,7 @@ class GHPersonalAccessTokenProperties(GHNodeProperties):
     owner_id: str | None = None
     # TODO: owner_node_id?
     owner_node_id: str | None = None
+    expires_at: datetime | None = None
     token_expires_at: datetime | None = None
     token_last_used_at: datetime | None = None
     access_granted_at: datetime | None = None
@@ -194,6 +196,12 @@ class PersonalAccessToken(BaseAsset):
         pid = self.node_id
         if pid is None:
             return None
+        expires_at = self.expires_at
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        token_expires_at = self.token_expires_at
+        if token_expires_at is not None and token_expires_at.tzinfo is None:
+            token_expires_at = token_expires_at.replace(tzinfo=timezone.utc)
         return GHNode(
             kinds=[nk.PERSONAL_ACCESS_TOKEN],
             properties=GHPersonalAccessTokenProperties(
@@ -206,7 +214,8 @@ class PersonalAccessToken(BaseAsset):
                 token_expired=self.token_expired,
                 environmentid=self.org_node_id,
                 environment_name=self.org_login,
-                token_expires_at=self.token_expires_at,
+                expires_at=expires_at,
+                token_expires_at=token_expires_at,
                 owner_id=self.owner.id if self.owner else None,
                 owner_node_id=self.owner.node_id,
                 **split_permission_groups(self.permissions.model_dump()),

@@ -49,9 +49,10 @@ owner authority receive no credential path. Enterprise membership or the API
 reference payload's `permissionless_access_declared` flag alone does not grant
 access. The enterprise route is not used for App or fine-grained tokens.
 The collector evaluates expiration during conversion. The schema's
-**Composition** accordion also checks the recorded state and compares the
-current time with the timestamp on the token node when present. It uses
-`token_expires_at` for fine-grained PATs and `expires_at` for classic PATs.
+**Composition** accordion also checks the recorded state and requires the
+current time to precede every expiration bound present on the token node. It
+checks `token_expires_at` and `expires_at` for fine-grained PATs, and
+`expires_at` for classic PATs.
 
 Every edge is marked `composed: true` and `traversable: true` and includes a
 `reason` that the accordion uses to select the supporting query. Role queries
