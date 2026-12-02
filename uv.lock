@@ -1396,6 +1396,7 @@ source = { editable = "." }
 dependencies = [
     { name = "joserfc" },
     { name = "msgpack" },
+    { name = "openhound-saml-producer" },
     { name = "requests" },
 ]
 
@@ -1416,6 +1417,7 @@ dev = [
 requires-dist = [
     { name = "joserfc", specifier = ">=1.7.6" },
     { name = "msgpack", specifier = ">=1.2.4" },
+    { name = "openhound-saml-producer", specifier = "==0.4.6rc5" },
     { name = "requests", specifier = ">=2.33.0" },
 ]
 
@@ -1428,6 +1430,18 @@ dev = [
     { name = "pytest", specifier = ">=9.0.1" },
     { name = "ruff", specifier = ">=0.15.5" },
     { name = "zensical", specifier = ">=0.0.27" },
+]
+
+[[package]]
+name = "openhound-saml-producer"
+version = "0.4.6rc5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "openhound" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/75/ca/9237dabf429092f1a9d4949d61401baf9075949db568eed54c48e41978dc/openhound_saml_producer-0.4.6rc5.tar.gz", hash = "sha256:7b6c0376b629190ab9a66c3d7b35b57256459965893fc4cc951145f94043886d", size = 111746, upload-time = "2026-11-20T17:10:18.867Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fb/40/02053b038395bd89438b99b9d456a85eb2579a7831b0b22e8fb6f81fb070/openhound_saml_producer-0.4.6rc5-py3-none-any.whl", hash = "sha256:6368f410f5d58de9492fcb3d13dcf8a29f47b21657e4a13838ccbaff958610b3", size = 100067, upload-time = "2026-11-20T17:10:17.823Z" },
 ]
 
 [[package]]
