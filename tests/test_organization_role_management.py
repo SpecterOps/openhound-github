@@ -179,6 +179,7 @@ def test_team_and_parent_team_assignments_confer_owner_authority(lookup, kind):
 
 def test_organization_permission_resolves_users_teams_and_roles_within_their_scope(
     lookup,
+    monkeypatch,
 ):
     assign(lookup, role_id=None)
     lookup.client.execute(
@@ -191,9 +192,21 @@ def test_organization_permission_resolves_users_teams_and_roles_within_their_sco
         VALUES ('PARENT', 'manager', 'Acme', 42)"""
     )
     role = asset("role", lookup)
-    has_permission = lookup.repository_role_access().has_organization_permission
+    access = lookup.repository_role_access()
+    rows = access.rows
 
-    for principal in ((nk.USER, "U_1"), (nk.TEAM, "CHILD"), (nk.ORG_ROLE, role.node_id)):
+    def organization_only_rows(table):
+        assert table not in {"repositories", "repo_roles", "repo_role_assignments"}
+        return rows(table)
+
+    monkeypatch.setattr(access, "rows", organization_only_rows)
+    has_permission = access.has_organization_permission
+
+    for principal in (
+        (nk.USER, "U_1"),
+        (nk.TEAM, "CHILD"),
+        (nk.ORG_ROLE, role.node_id),
+    ):
         assert has_permission(principal, ROLE_PERMISSION, "O_1")
         assert not has_permission(principal, ROLE_PERMISSION, "O_2")
     assert not has_permission((nk.REPO_ROLE, role.node_id), ROLE_PERMISSION, "O_1")

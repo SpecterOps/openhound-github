@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 
 from openhound.core.lookup import logger
@@ -67,6 +67,7 @@ class RepositoryRoleAccess:
     def repositories(self):
         return {r["node_id"]: r for r in self.rows("repositories")}
 
+    @lru_cache
     def org_id(self, login):
         matches = [
             key
@@ -100,86 +101,116 @@ class RepositoryRoleAccess:
         repositories = self.organization_repositories(org_id)
         if selection == "all":
             return repositories
-        if selection not in {"selected", "subset"}:
+        if (
+            selection not in {"selected", "subset"}
+            or principal_id is None
+            or not repositories
+        ):
             return frozenset()
-        allowed = set()
-        for row in self.rows(access_rows):
-            matches_principal = (
-                (
-                    principal_id is not None
-                    and canonical_installation_node_id(
-                        row.get(id_field),
-                        "Organization",
-                        self.organizations.get(org_id, {}).get("database_id"),
-                    )
-                    == principal_id
-                )
-                if id_field == "installation_node_id"
-                else str(row.get(id_field)) == str(principal_id)
+        grants = self._repository_grants(access_rows, id_field, repository_field).get(
+            (org_id, str(principal_id)), ()
+        )
+        if repository_field == "node_id":
+            return repositories.intersection(grants)
+        return frozenset(
+            repository_id
+            for grant in grants
+            for repository_id in self._repositories_by_database_id.get(
+                (org_id, grant), ()
             )
-            if not matches_principal or self.org_id(row.get("org_login")) != org_id:
+        )
+
+    @lru_cache
+    def _repository_grants(self, access_rows, id_field, repository_field):
+        grants = {}
+        for row in self.rows(access_rows):
+            org_id = self.org_id(row.get("org_login"))
+            principal_id = row.get(id_field)
+            repository = row.get(repository_field)
+            if org_id is None or principal_id is None or repository is None:
                 continue
-            for repo_id in repositories:
-                repo = self.repositories[repo_id]
-                key = (
-                    repo_id
-                    if repository_field == "node_id"
-                    else repo.get("database_id")
+            if id_field == "installation_node_id":
+                principal_id = canonical_installation_node_id(
+                    principal_id,
+                    "Organization",
+                    self.organizations[org_id].get("database_id"),
                 )
-                if key is not None and str(row.get(repository_field)) == str(key):
-                    allowed.add(repo_id)
-        return frozenset(allowed)
+                if principal_id is None:
+                    continue
+            grants.setdefault((org_id, str(principal_id)), set()).add(str(repository))
+        return grants
+
+    @cached_property
+    def _repositories_by_database_id(self):
+        repositories = {}
+        for repository_id, row in self.repositories.items():
+            org_id = self.org_id(row.get("org_login"))
+            database_id = row.get("database_id")
+            if org_id is not None and database_id is not None:
+                repositories.setdefault((org_id, str(database_id)), set()).add(
+                    repository_id
+                )
+        return repositories
+
+    @cached_property
+    def organization_roles(self):
+        return self._load_roles(nk.ORG_ROLE, "org_roles")
+
+    @cached_property
+    def repository_roles(self):
+        return self._load_roles(nk.REPO_ROLE, "repo_roles")
 
     @cached_property
     def roles(self):
+        return [
+            replace(role, repositories=self.organization_repositories(role.org_id))
+            for role in self.organization_roles
+        ] + self.repository_roles
+
+    def _load_roles(self, kind, table):
         result = []
-        for kind, table in [(nk.ORG_ROLE, "org_roles"), (nk.REPO_ROLE, "repo_roles")]:
-            for row in self.rows(table):
-                org_id = self.org_id(row.get("org_login"))
-                if not org_id or (
-                    row.get("org_node_id") and row["org_node_id"] != org_id
-                ):
-                    continue
-                builtin = row.get("type") == "default"
-                if kind == nk.ORG_ROLE:
-                    builtin = builtin and row.get("source") in {None, "Default"}
-                    parent = self.organizations[org_id]
-                    props = organization_role_permission_properties(
-                        self.lookup,
-                        name=row["name"],
-                        org_login=row["org_login"],
-                        permissions=row.get("permissions"),
-                        synthesized=builtin,
-                        predefined=predefined(row),
-                    )
-                    repositories = self.organization_repositories(org_id)
-                else:
-                    parent = self.repositories.get(row.get("repository_node_id"), {})
-                    repositories = frozenset(
-                        [row["repository_node_id"]]
-                    ) & self.organization_repositories(org_id)
-                    props = role_permission_properties(
-                        row["name"],
-                        "Repository",
-                        row.get("permissions"),
-                        synthesized=builtin,
-                        permission_targets=self.lookup.role_permission_catalog(
-                            row["org_login"]
-                        )[0],
-                    )
-                try:
-                    node_id = role_node_id(
-                        "organization" if kind == nk.ORG_ROLE else "repository",
-                        int(parent["database_id"]),
-                        row["name"] if builtin else int(row["id"]),
-                        builtin=builtin,
-                    )
-                except (KeyError, TypeError, ValueError):
-                    logger.warning("Skipping role authority with unresolved identity")
-                    continue
-                result.append(
-                    RoleGrant(node_id, kind, org_id, row, props, repositories)
+        for row in self.rows(table):
+            org_id = self.org_id(row.get("org_login"))
+            if not org_id or (row.get("org_node_id") and row["org_node_id"] != org_id):
+                continue
+            builtin = row.get("type") == "default"
+            if kind == nk.ORG_ROLE:
+                builtin = builtin and row.get("source") in {None, "Default"}
+                parent = self.organizations[org_id]
+                props = organization_role_permission_properties(
+                    self.lookup,
+                    name=row["name"],
+                    org_login=row["org_login"],
+                    permissions=row.get("permissions"),
+                    synthesized=builtin,
+                    predefined=predefined(row),
                 )
+                repositories = frozenset()
+            else:
+                parent = self.repositories.get(row.get("repository_node_id"), {})
+                repositories = frozenset(
+                    [row["repository_node_id"]]
+                ) & self.organization_repositories(org_id)
+                props = role_permission_properties(
+                    row["name"],
+                    "Repository",
+                    row.get("permissions"),
+                    synthesized=builtin,
+                    permission_targets=self.lookup.role_permission_catalog(
+                        row["org_login"]
+                    )[0],
+                )
+            try:
+                node_id = role_node_id(
+                    "organization" if kind == nk.ORG_ROLE else "repository",
+                    int(parent["database_id"]),
+                    row["name"] if builtin else int(row["id"]),
+                    builtin=builtin,
+                )
+            except (KeyError, TypeError, ValueError):
+                logger.warning("Skipping role authority with unresolved identity")
+                continue
+            result.append(RoleGrant(node_id, kind, org_id, row, props, repositories))
         return result
 
     @lru_cache
@@ -249,7 +280,13 @@ class RepositoryRoleAccess:
     def user_roles(self, user_id, org_id):
         return self.assigned_roles(org_id, user_id, self.teams_for_user(user_id))
 
-    def assigned_roles(self, org_id, user_id, teams):
+    @lru_cache
+    def user_organization_roles(self, user_id, org_id):
+        return self._assigned_organization_roles(
+            org_id, user_id, self.teams_for_user(user_id)
+        )
+
+    def _assigned_organization_roles(self, org_id, user_id, teams):
         direct_org = [
             r
             for r in self.rows("org_role_members")
@@ -257,50 +294,57 @@ class RepositoryRoleAccess:
             and r.get("node_id") == user_id
             and r.get("assignment") != "indirect"
         ]
-        team_org = [r for r in self.rows("org_role_teams") if r.get("node_id") in teams]
+        assignments = direct_org + [
+            r for r in self.rows("org_role_teams") if r.get("node_id") in teams
+        ]
+        builtin_names = set()
+        if user_id:
+            builtin_names = {
+                {"ADMIN": "owners", "MEMBER": "members"}.get(r.get("role"))
+                for r in self.rows("users")
+                if r.get("id") == user_id and self.org_id(r.get("org_login")) == org_id
+            }
+        result = []
+        for role in self.organization_roles:
+            if role.org_id != org_id:
+                continue
+            row = role.row
+            builtin = row.get("type") == "default" and row.get("source") in {
+                None,
+                "Default",
+            }
+            if builtin:
+                if row["name"] in builtin_names:
+                    result.append(role)
+            elif any(self.assignment_matches(r, role) for r in assignments):
+                result.append(role)
+        return result
+
+    def assigned_roles(self, org_id, user_id, teams):
         assigned_repo = {
             (r.get("repo_node_id"), r.get("role_name"))
             for r in self.rows("repo_role_assignments")
             if (
                 (
                     user_id
-                    and r.get("assignee_type", "").lower() == "user"
+                    and (r.get("assignee_type") or "").lower() == "user"
                     and r.get("node_id") == user_id
                 )
                 or (
-                    r.get("assignee_type", "").lower() == "team"
+                    (r.get("assignee_type") or "").lower() == "team"
                     and self.repository_assignment_actor_id(r) in teams
                 )
             )
         }
-        result = []
-        for role in self.roles:
+        result = [
+            replace(role, repositories=self.organization_repositories(org_id))
+            for role in self._assigned_organization_roles(org_id, user_id, teams)
+        ]
+        for role in self.repository_roles:
             if role.org_id != org_id:
                 continue
             row = role.row
-            if role.kind == nk.ORG_ROLE:
-                builtin = row.get("type") == "default" and row.get("source") in {
-                    None,
-                    "Default",
-                }
-                if (
-                    builtin
-                    and user_id
-                    and any(
-                        r.get("id") == user_id
-                        and self.org_id(r.get("org_login")) == org_id
-                        and row["name"]
-                        == {"ADMIN": "owners", "MEMBER": "members"}.get(r.get("role"))
-                        for r in self.rows("users")
-                    )
-                ):
-                    result.append(role)
-                elif not builtin and (
-                    any(self.assignment_matches(r, role) for r in direct_org)
-                    or any(self.assignment_matches(r, role) for r in team_org)
-                ):
-                    result.append(role)
-            elif (row["repository_node_id"], row["name"]) in assigned_repo:
+            if (row["repository_node_id"], row["name"]) in assigned_repo:
                 if (
                     row["name"] in {"read", "triage", "write", "maintain", "admin"}
                     and row.get("type") != "default"
@@ -316,9 +360,7 @@ class RepositoryRoleAccess:
     @cached_property
     def repository_roles_by_name(self):
         roles = {}
-        for role in self.roles:
-            if role.kind != nk.REPO_ROLE:
-                continue
+        for role in self.repository_roles:
             name = role.row["name"]
             if (
                 name in {"read", "triage", "write", "maintain", "admin"}
@@ -378,12 +420,26 @@ class RepositoryRoleAccess:
         self, principal: tuple[str, str], permission: str, organization_id: str
     ) -> bool:
         """Check organization-scoped grants on the principal's organization roles."""
-        if organization_id not in self.organizations:
+        kind, node_id = principal
+        if not node_id or organization_id not in self.organizations:
+            return False
+        if kind == nk.USER:
+            roles = self.user_organization_roles(node_id, organization_id)
+        elif kind in (nk.TEAM, nk.ENTERPRISE_TEAM):
+            roles = self._assigned_organization_roles(
+                organization_id, None, self.teams_with_parents({node_id})
+            )
+        elif kind == nk.ORG_ROLE:
+            roles = (
+                role
+                for role in self.organization_roles
+                if role.node_id == node_id and role.org_id == organization_id
+            )
+        else:
             return False
         return any(
-            role.kind == nk.ORG_ROLE
-            and permission in (role.properties.get("permissions_organization") or ())
-            for role in self._roles_for_principal(principal, organization_id)
+            permission in (role.properties.get("permissions_organization") or ())
+            for role in roles
         )
 
     def has_repository_permission(

@@ -204,7 +204,8 @@ def lookup():
 def test_repository_permission_resolution_uses_scoped_roles_and_parent_teams(lookup):
     lookup.client.execute(
         "INSERT INTO github.repo_role_assignments (node_id, assignee_type, repo_node_id, role_name) "
-        "VALUES ('T_PARENT', 'team', 'R_1', 'inherited')"
+        "VALUES ('T_PARENT', 'team', 'R_1', 'inherited'), "
+        "('U_3', NULL, 'R_1', 'inherited'), ('T_PARENT', NULL, 'R_2', 'inherited')"
     )
     insert(lookup.client, "teams", dict(id="T_CHILD", parent_team={"id": "T_PARENT"}))
     insert(lookup.client, "team_members", dict(id="U_4", team_id="T_CHILD"))
@@ -225,6 +226,60 @@ def test_repository_permission_resolution_uses_scoped_roles_and_parent_teams(loo
     assert not has_permission((nk.USER, "U_1"), permission, "R_3")
     assert not has_permission((nk.USER, "U_3"), permission, "R_1")
     assert has_permission((nk.USER, "U_3"), VIEW, "R_1")
+
+
+@pytest.mark.parametrize("is_app", [False, True])
+def test_selected_repository_grants_are_indexed_once_and_stay_in_scope(
+    lookup, monkeypatch, is_app
+):
+    access = lookup.repository_role_access()
+    rows = access.rows
+    table = "app_installation_repo_access" if is_app else "pat_repo_access"
+    principal_field = "installation_node_id" if is_app else "pat_id"
+    repository_field = "repository_database_id" if is_app else "node_id"
+    lookup.client.execute(
+        "UPDATE github.repositories SET database_id = 1 WHERE node_id = 'R_3'"
+    )
+    for grant, repository, organization in [
+        (10, 1 if is_app else "R_1", "Acme"),
+        (20, 2 if is_app else "R_2", "acME"),
+        (20, 1 if is_app else "R_1", "Other"),
+        (10, 3 if is_app else "R_3", "Acme"),
+    ]:
+        insert(
+            lookup.client,
+            table,
+            {
+                principal_field: f"GH_AppInstallation_{grant}" if is_app else grant,
+                repository_field: repository,
+                "org_login": organization,
+            },
+        )
+    grant_reads = 0
+
+    def count_grant_reads(name):
+        nonlocal grant_reads
+        if name == table:
+            grant_reads += 1
+        return rows(name)
+
+    monkeypatch.setattr(access, "rows", count_grant_reads)
+    for grant, expected in [(10, {"R_1"}), (20, {"R_2"}), (30, set())]:
+        principal_id = (
+            app_installation_node_id(grant, "Organization", 101) if is_app else grant
+        )
+        assert (
+            access.repository_scope(
+                org_id="O_1",
+                selection="selected",
+                access_rows=table,
+                principal_id=principal_id,
+                id_field=principal_field,
+                repository_field=repository_field,
+            )
+            == expected
+        )
+    assert grant_reads == 1
 
 
 @pytest.mark.parametrize("has_org_base_role", [False, True])
