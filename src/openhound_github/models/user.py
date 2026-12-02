@@ -121,12 +121,13 @@ class User(BaseAsset):
                 ),
                 query_repositories=(
                     f"MATCH p=(t:GH_User {{node_id:'{uid}'}})"
-                    f"-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(:GH_RepoRole)"
-                    f"-[:GH_ReadRepoContents|GH_WriteRepoContents|GH_WriteRepoPullRequests"
+                    f"-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(role:GH_Role)"
+                    f"-[access:GH_ReadRepoContents|GH_WriteRepoContents|GH_WriteRepoPullRequests"
                     f"|GH_ManageWebhooks|GH_ManageDeployKeys|GH_PushProtectedBranch"
                     f"|GH_DeleteAlertsCodeScanning|GH_ViewSecretScanningAlerts"
-                    f"|GH_RunOrgMigration|GH_BypassBranchProtection|GH_EditRepoProtections]"
-                    f"->(:GH_Repository) RETURN p"
+                    f"|GH_RunOrgMigration|GH_BypassBranchProtection|GH_CanEditProtection]"
+                    f"->(:GH_Repository) "
+                    f"WHERE role:GH_RepoRole OR type(access) = 'GH_CanEditProtection' RETURN p"
                 ),
                 query_branches=(
                     f"MATCH p=(:GH_User {{node_id:'{uid}'}})"

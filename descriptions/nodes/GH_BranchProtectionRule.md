@@ -21,7 +21,7 @@ Branch protection rules are critical security controls. Key settings to review:
 
 ### Secret Exfiltration Mitigation
 
-The only branch protection configuration that blocks the write-access → workflow → secrets exfiltration attack path is `push_restrictions` + `blocks_creations` on a `*` pattern rule. However, users with GH_PushProtectedBranch, GH_AdminTo, GH_RestrictionsCanPush, or GH_EditRepoProtections can bypass this control.
+The only branch protection configuration that blocks the write-access → workflow → secrets exfiltration attack path is `push_restrictions` + `blocks_creations` on a `*` pattern rule. Graph paths through `GH_PushProtectedBranch`, `GH_AdminTo`, `GH_RestrictionsCanPush`, or `GH_CanEditProtection` can show principals with authority to bypass or change the control.
 
 For complete analysis, see [BloodHound Docs: GitHub - Mitigating Controls](https://bloodhound.specterops.io/opengraph/extensions/github/mitigating-controls).
 
@@ -33,7 +33,7 @@ Use these edges to identify users and teams with elevated branch permissions:
 - GH_RestrictionsCanPush — can push despite push restrictions on a specific rule
 - GH_BypassBranchProtection — repo-wide bypass of merge-gate controls (PR reviews + lock branch)
 - GH_PushProtectedBranch — repo-wide bypass of push-gate controls (push restrictions + blocks creations)
-- GH_EditRepoProtections — can remove/modify protection rules entirely
+- `GH_CanEditProtection` — identifies principals with authority to change protections. The branch-targeted edge includes repository contents-write authority.
 
 ## Properties
 

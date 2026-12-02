@@ -473,7 +473,7 @@
           "title": "Inbound Traversable GH Relationships",
           "position": 2,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = ()-[:GH_Owns|GH_AdminTo|GH_CanCreateBranch|GH_CanCreateEnvironment|GH_CanPwnRequest]->(selected:GH_Repository {objectid: '%s'})\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = ()-[:GH_Owns|GH_AdminTo|GH_CanCreateBranch|GH_CanCreateEnvironment|GH_CanPwnRequest|GH_CanEditProtection]->(selected:GH_Repository {objectid: '%s'})\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "outbound_traversable_relationships": {
@@ -706,7 +706,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_OrgRole {objectid: '%s'})-[:GH_CanManageApp|GH_HasBaseRole|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecret|GH_CanReadSecretScanningAlert|GH_CanCreateRepositoryWithRunnerAccess|GH_CanAssumeIdentity]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_OrgRole {objectid: '%s'})-[:GH_CanManageApp|GH_HasBaseRole|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecret|GH_CanReadSecretScanningAlert|GH_CanCreateRepositoryWithRunnerAccess|GH_CanAssumeIdentity|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "effective_members": {
@@ -1860,7 +1860,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_AppInstallation {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_AppInstallation {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "parent_app": {
@@ -1912,7 +1912,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_ClassicPersonalAccessToken {objectid: '%s'})-[:GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_ClassicPersonalAccessToken {objectid: '%s'})-[:GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "owner": {
@@ -1957,7 +1957,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_PersonalAccessToken {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_PersonalAccessToken {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "owner": {
@@ -2313,11 +2313,6 @@
       "is_traversable": false
     },
     {
-      "name": "GH_EditRepoProtections",
-      "description": "Repo role can edit branch protection rules",
-      "is_traversable": false
-    },
-    {
       "name": "GH_JumpMergeQueue",
       "description": "Repo role can jump the merge queue",
       "is_traversable": false
@@ -2644,8 +2639,24 @@
     },
     {
       "name": "GH_CanEditProtection",
-      "description": "[Repository - Computed] Repo role can modify or remove branch protection rules for the repository/branch (computed from GH_EditRepoProtections + GH_ProtectedBy)",
-      "is_traversable": true
+      "description": "[Repository - Computed] Role, App installation, or PAT can edit repository branch or tag protections. A protected branch target requires effective protection-edit and contents-write permissions and a collected rule.",
+      "is_traversable": true,
+      "info": {
+        "general": {
+          "title": "General",
+          "position": 1,
+          "markdown": {
+            "content": "A repository target reflects authority to edit branch or tag protections. A branch target identifies a collected protection rule and requires contents-write authority on the same repository."
+          }
+        },
+        "supporting_access": {
+          "title": "Composition",
+          "position": 2,
+          "markdown": {
+            "content": "{{- $sourceKind := \"\" -}}\n{{- range .Source.Kinds -}}\n  {{- if eq .Name \"GH_RepoRole\" \"GH_OrgRole\" \"GH_AppInstallation\" \"GH_PersonalAccessToken\" \"GH_ClassicPersonalAccessToken\" -}}\n    {{- $sourceKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $targetKind := \"\" -}}\n{{- range .Target.Kinds -}}\n  {{- if eq .Name \"GH_Repository\" \"GH_Branch\" -}}\n    {{- $targetKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $branch := eq $targetKind \"GH_Branch\" -}}\n{{- $sourceID := .Source.Properties.node_id | default \"\" | trim -}}\n{{- $targetID := .Target.Properties.node_id | default \"\" | trim -}}\n{{- $repositoryID := $targetID -}}\n{{- if $branch -}}\n  {{- $repositoryID = .Target.Properties.repository_id | default \"\" | trim -}}\n{{- end -}}\n{{- $selection := .Source.Properties.repository_selection | default \"\" -}}\n{{- $validSelection := true -}}\n{{- if eq $sourceKind \"GH_AppInstallation\" -}}\n  {{- $validSelection = eq $selection \"all\" \"selected\" -}}\n{{- else if eq $sourceKind \"GH_PersonalAccessToken\" -}}\n  {{- $validSelection = eq $selection \"all\" \"selected\" \"subset\" -}}\n{{- end -}}\n{{- if and (ne $sourceKind \"\") (ne $targetKind \"\") (ne $sourceID \"\") (ne $targetID \"\") (ne $repositoryID \"\") $validSelection (not (and $branch (eq $sourceKind \"GH_OrgRole\"))) -}}\n  {{- $sourceID = $sourceID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $targetID = $targetID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $repositoryID = $repositoryID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $source := printf \"(source:%s {node_id: '%s'})\" $sourceKind $sourceID -}}\n  {{- $repository := printf \"(repository:GH_Repository {node_id: '%s'})\" $repositoryID -}}\n  {{- $access := \"-[:GH_CanAccess]->\" -}}\n  {{- if or (eq $selection \"all\") (eq $sourceKind \"GH_OrgRole\") -}}\n    {{- $access = \"-[:GH_CanAccess]->(:GH_Scope {scope_type: 'repository', scope: 'all'})-[:GH_ScopedTo]->\" -}}\n  {{- end -}}\n  {{- $query := printf \"MATCH grant=%s%s%s\\n\" $source $access $repository -}}\n  {{- $result := \"grant\" -}}\n  {{- if eq $sourceKind \"GH_RepoRole\" \"GH_OrgRole\" -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%sMATCH edit_roles=(source)-[:GH_HasBaseRole*0..]->(editor:GH_RepoRole)\\nMATCH edit_scope=(editor)-[:GH_CanAccess]->(repository)\\nWHERE 'edit_repo_protections' IN editor.permissions_repository\\nMATCH write_roles=(source)-[:GH_HasBaseRole*0..]->(writer:GH_RepoRole)\\nMATCH write_scope=(writer)-[:GH_CanAccess]->(repository)\\nWHERE 'write_repo_contents' IN writer.permissions_repository\\n\" $query -}}\n      {{- $result = printf \"%s, edit_roles, edit_scope, write_roles, write_scope\" $result -}}\n    {{- else -}}\n      {{- $query = printf \"%sWHERE 'edit_repo_protections' IN source.permissions_repository\\n\" $query -}}\n    {{- end -}}\n  {{- else if eq $sourceKind \"GH_AppInstallation\" -}}\n    {{- $query = printf \"%sWHERE source.target_type = 'Organization' AND source.suspended_at IS NULL AND 'administration:write' IN source.permissions_repository\" $query -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%s AND 'contents:write' IN source.permissions_repository\" $query -}}\n    {{- end -}}\n    {{- $query = printf \"%s\\n\" $query -}}\n  {{- else -}}\n    {{- if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $query = printf \"MATCH grant=%s-[:GH_AuthorizedForOrganization]->(organization:GH_Organization)\\nMATCH %s\\nWHERE repository.environmentid = organization.node_id AND source.credential_state = 'active' AND ('repo' IN source.scopes OR ('public_repo' IN source.scopes AND (repository.private IS NULL OR repository.private = false) AND (repository.visibility = 'public' OR (repository.visibility IS NULL AND repository.private = false))))\" $source $repository -}}\n    {{- else -}}\n      {{- $query = printf \"%sWHERE source.token_expired = false AND 'administration:write' IN source.permissions_repository\" $query -}}\n      {{- if $branch -}}\n        {{- $query = printf \"%s AND 'contents:write' IN source.permissions_repository\" $query -}}\n      {{- end -}}\n    {{- end -}}\n    {{- $expiry := .Source.Properties.token_expires_at | default \"\" -}}\n    {{- if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $expiry = .Source.Properties.expires_at | default \"\" -}}\n    {{- end -}}\n    {{- if ne $expiry \"\" -}}\n      {{- $expiry = $expiry | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n      {{- $query = printf \"%s AND datetime() < datetime('%s')\" $query $expiry -}}\n    {{- end -}}\n    {{- $query = printf \"%s\\nMATCH ownership=(owner:GH_User)-[:GH_HasPersonalAccessToken]->(source)\\nMATCH edit_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(editor:GH_Role)\\nMATCH edit_scope=(editor)-[:GH_CanAccess|GH_ScopedTo*1..2]->(repository)\\nWHERE 'edit_repo_protections' IN editor.permissions_repository\\n\" $query -}}\n    {{- $result = printf \"%s, ownership, edit_roles, edit_scope\" $result -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%sMATCH write_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(writer:GH_Role)\\nMATCH write_scope=(writer)-[:GH_CanAccess|GH_ScopedTo*1..2]->(repository)\\nWHERE 'write_repo_contents' IN writer.permissions_repository\\n\" $query -}}\n      {{- $result = printf \"%s, write_roles, write_scope\" $result -}}\n    {{- end -}}\n  {{- end -}}\n  {{- if $branch -}}\n    {{- $query = printf \"%sMATCH protection=(repository)-[:GH_Contains]->(:GH_BranchProtectionRule)-[:GH_ProtectedBy]->(:GH_Branch {node_id: '%s'})\\n\" $query $targetID -}}\n    {{- $result = printf \"%s, protection\" $result -}}\n  {{- end -}}\n  {{- $query = printf \"%sRETURN %s\\nLIMIT 500\" $query $result -}}\n[View supporting access in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $query | b64enc | urlquery }})\n{{- else -}}\nSupporting access is unavailable for this relationship.\n{{- end -}}"
+          }
+        }
+      }
     },
     {
       "name": "GH_CanReadSecret",

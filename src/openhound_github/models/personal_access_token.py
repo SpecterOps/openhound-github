@@ -12,7 +12,7 @@ from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
 from openhound_github.models.permissions import split_permission_groups
-from openhound_github.models.pat_access import pat_access_edges
+from openhound_github.models.pat_access import pat_access_edges, pat_protection_edit_edges
 from openhound_github.models.branch_creation import branch_creation_edges
 from openhound_github.pat_ids import collected_pat_node_id
 from openhound_github.models.secret_scanning_access import credential_alert_edges
@@ -115,6 +115,20 @@ class GHPersonalAccessTokenProperties(GHNodeProperties):
             kind=ek.CONTAINS,
             description="Org contains PAT",
             traversable=False,
+        ),
+        EdgeDef(
+            start=nk.PERSONAL_ACCESS_TOKEN,
+            end=nk.REPOSITORY,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="PAT grant and owner authority allow editing repository branch or tag protections",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.PERSONAL_ACCESS_TOKEN,
+            end=nk.BRANCH,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="PAT grant and owner authority allow editing the protection rule and writing contents on this branch's repository",
+            traversable=True,
         ),
         EdgeDef(
             start=nk.PERSONAL_ACCESS_TOKEN,
@@ -270,6 +284,37 @@ class PersonalAccessToken(BaseAsset):
         )
 
     @property
+    def _can_edit_protection_edges(self):
+        owner_id = self.owner.node_id
+        grants = split_permission_groups(self.permissions.model_dump())[
+            "permissions_repository"
+        ]
+        if (
+            self.token_expired
+            or not unexpired(self.expires_at, self.token_expires_at)
+            or not owner_id
+            or "administration:write" not in grants
+        ):
+            return
+
+        access = self._lookup.repository_role_access()
+        repositories = access.repository_scope(
+            org_id=self.org_node_id,
+            selection=self.repository_selection,
+            access_rows="pat_repo_access",
+            principal_id=self.id,
+            id_field="pat_id",
+            repository_field="node_id",
+        )
+        yield from pat_protection_edit_edges(
+            self._lookup,
+            token_id=self.node_id,
+            owner_id=owner_id,
+            repositories=repositories,
+            contents_write="contents:write" in grants,
+        )
+
+    @property
     def _custom_org_role_write_edges(self):
         grants = split_permission_groups(self.permissions.model_dump())["permissions_organization"]
         if (
@@ -307,5 +352,6 @@ class PersonalAccessToken(BaseAsset):
         )
         yield from self._owner_edge
         yield from self._can_create_branch_edges
+        yield from self._can_edit_protection_edges
         yield from self._custom_org_role_write_edges
         yield from credential_alert_edges(self._lookup, self, nk.PERSONAL_ACCESS_TOKEN)

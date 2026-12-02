@@ -10,6 +10,7 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
+from openhound_github.models.pat_access import pat_protection_edit_edges
 from openhound_github.models.secret_scanning_access import credential_alert_edges
 from openhound_github.models.organization_role_management import (
     custom_org_role_write_edges,
@@ -66,6 +67,20 @@ class GHClassicPersonalAccessTokenProperties(GHNodeProperties):
         properties=GHClassicPersonalAccessTokenProperties,
     ),
     edges=[
+        EdgeDef(
+            start=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
+            end=nk.REPOSITORY,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="Classic PAT scope and owner authority allow editing repository branch or tag protections",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
+            end=nk.BRANCH,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="Classic PAT scope and owner authority allow editing branch protections and writing repository contents",
+            traversable=True,
+        ),
         EdgeDef(
             start=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
             end=nk.ORGANIZATION,
@@ -152,9 +167,51 @@ class ClassicPersonalAccessToken(BaseAsset):
             ),
         )
 
+    def _can_edit_protection_edges(self, owner_id: str | None):
+        scopes = set(self.scopes or ())
+        if (
+            self.credential_state != "active"
+            or not unexpired(self.expires_at)
+            or not owner_id
+            or not self.authorized_organizations
+            or not scopes.intersection({"repo", "public_repo"})
+        ):
+            return
+
+        access = self._lookup.repository_role_access()
+        org_ids = {
+            org_id
+            for login in self.authorized_organizations
+            if (org_id := access.org_id(login))
+        }
+        repositories = {
+            repository_id
+            for org_id in org_ids
+            for repository_id in access.organization_repositories(org_id)
+        }
+        if "repo" not in scopes:
+            public_repositories = set()
+            for repository_id in repositories:
+                repository = access.repositories[repository_id]
+                private = repository.get("private")
+                visibility = repository.get("visibility")
+                if private is not True and (
+                    visibility == "public" or (visibility is None and private is False)
+                ):
+                    public_repositories.add(repository_id)
+            repositories = public_repositories
+
+        yield from pat_protection_edit_edges(
+            self._lookup,
+            token_id=self.node_id,
+            owner_id=owner_id,
+            repositories=repositories,
+            contents_write=True,
+        )
+
     @property
     def edges(self):
-        """Link the token to its enterprise, owner, and authorized organizations."""
+        """Yield inventory relationships and capabilities bounded by owner authority."""
         yield Edge(
             kind=ek.CONTAINS,
             start=EdgePath(value=self.enterprise_node_id, match_by="id"),
@@ -183,6 +240,7 @@ class ClassicPersonalAccessToken(BaseAsset):
                     properties=EdgeProperties(traversable=False),
                 )
         yield from credential_alert_edges(self._lookup, self, nk.CLASSIC_PERSONAL_ACCESS_TOKEN)
+        yield from self._can_edit_protection_edges(owner_node_id)
         if (
             self.credential_state != "active" or not unexpired(self.expires_at)
             or not has_custom_org_role_write(self.scopes, "classic")

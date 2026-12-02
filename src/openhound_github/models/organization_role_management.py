@@ -6,6 +6,7 @@ from typing import Literal
 from openhound.core.models.entries_dataclass import Edge, EdgePath, EdgeProperties
 
 from openhound_github.kinds import edges as ek
+from openhound_github.kinds import nodes as nk
 from openhound_github.models.role_permissions import role_permission_properties
 from openhound_github.models.role_permissions import split_role_permissions
 
@@ -68,11 +69,8 @@ def unexpired(*expirations: datetime | None) -> bool:
 def owner_can_write_custom_org_roles(lookup, owner_node_id, org_node_id) -> bool:
     if not owner_node_id or not org_node_id:
         return False
-    return any(
-        has_custom_org_role_write(properties["permissions_organization"], "role")
-        for properties in lookup.organization_role_permissions_for_user(
-            owner_node_id, org_node_id
-        )
+    return lookup.repository_role_access().has_organization_permission(
+        (nk.USER, owner_node_id), ROLE_PERMISSION, org_node_id
     )
 
 

@@ -10,6 +10,7 @@ from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
 from openhound_github.role_ids import role_node_id
 from openhound_github.models.role_permissions import role_permission_properties
+from openhound_github.models.repository_role_access import EDIT_REPO_PROTECTIONS
 
 DEFAULT_REPO_ROLES: list[dict[str, str | None]] = [
     {
@@ -161,7 +162,6 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         ek.BYPASS_BRANCH_PROTECTION,
         ek.MANAGE_SECURITY_PRODUCTS,
         ek.MANAGE_REPO_SECURITY_PRODUCTS,
-        ek.EDIT_REPO_PROTECTIONS,
         ek.EDIT_REPO_ANNOUNCEMENT_BANNERS,
         ek.CLOSE_DISCUSSION,
         ek.REOPEN_DISCUSSION,
@@ -293,13 +293,6 @@ class GHRepoRoleProperties(GHNodeProperties):
         EdgeDef(
             start=nk.REPO_ROLE,
             end=nk.REPOSITORY,
-            kind=ek.EDIT_REPO_PROTECTIONS,
-            description="Role can edit repository branch protection settings",
-            traversable=False,
-        ),
-        EdgeDef(
-            start=nk.REPO_ROLE,
-            end=nk.REPOSITORY,
             kind=ek.VIEW_SECRET_SCANNING_ALERTS,
             description="Role can view secret scanning alerts",
             traversable=False,
@@ -369,10 +362,17 @@ class GHRepoRoleProperties(GHNodeProperties):
         ),
         EdgeDef(
             start=nk.REPO_ROLE,
+            end=nk.REPOSITORY,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="Role can edit repository branch or tag protections",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.REPO_ROLE,
             end=nk.BRANCH,
             kind=ek.CAN_EDIT_PROTECTION,
             description="Role can modify or remove the branch protection rule governing this branch",
-            traversable=False,
+            traversable=True,
         ),
         EdgeDef(
             start=nk.REPO_ROLE,
@@ -725,6 +725,16 @@ class RepoRole(BaseAsset):
         )
 
     @property
+    def _permission_properties(self):
+        return role_permission_properties(
+            self.name,
+            "Repository",
+            self.permissions if "permissions" in self.model_fields_set else None,
+            synthesized=self.type == "default",
+            permission_targets=self._lookup.role_permission_catalog(self.org_login)[0],
+        )
+
+    @property
     def as_node(self) -> GHNode:
         """Build the repository-role node with direct permission properties."""
         rid = self.node_id
@@ -737,13 +747,7 @@ class RepoRole(BaseAsset):
                 short_name=self.name,
                 database_id=None if self.type == "default" else self.id,
                 base_role=self.base_role if self.base_role != "none" else None,
-                **role_permission_properties(
-                    self.name,
-                    "Repository",
-                    self.permissions if "permissions" in self.model_fields_set else None,
-                    synthesized=self.type == "default",
-                    permission_targets=self._lookup.role_permission_catalog(self.org_login)[0],
-                ),
+                **self._permission_properties,
                 type=self.type,
                 repository_name=self.repository_name,
                 repository_id=self.repository_node_id,
@@ -974,35 +978,51 @@ class RepoRole(BaseAsset):
                 )
 
     @property
-    def _can_edit_repo_protection_edges(self):
-        if "edit_repo_protections" in self.permissions:
+    def _protection_edit_capability_edges(self):
+        direct_permissions = set(
+            self._permission_properties["permissions_repository"] or ()
+        )
+        if EDIT_REPO_PROTECTIONS in direct_permissions:
             yield Edge(
-                kind=ek.EDIT_REPO_PROTECTIONS,
+                kind=ek.CAN_EDIT_PROTECTION,
                 start=EdgePath(value=self.node_id, match_by="id"),
                 end=EdgePath(value=self.repository_node_id, match_by="id"),
                 properties=EdgeProperties(traversable=True),
             )
 
-    @property
-    def _can_edit_branch_protection_edges(self):
-        if not self._default_branch_collected:
+        required = {EDIT_REPO_PROTECTIONS, "write_repo_contents"}
+        if not required.intersection(direct_permissions):
+            return
+        inherited_permissions = set()
+        if self.base_role and self.base_role != "none":
+            base_role_id = self._lookup.repo_role_node_id(
+                self.repository_node_id, self.base_role
+            )
+            if base_role_id and base_role_id != self.node_id:
+                access = self._lookup.repository_role_access()
+                inherited_permissions = {
+                    permission
+                    for permission in required
+                    if access.has_repository_permission(
+                        (nk.REPO_ROLE, base_role_id),
+                        permission,
+                        self.repository_node_id,
+                    )
+                }
+        if required <= inherited_permissions or not (
+            required <= direct_permissions | inherited_permissions
+        ):
             return
 
-        write_roles = ["write", "maintain", "admin"]
-        has_edit_permissions = (
-            "edit_repo_protections" in self.permissions
-            and self.base_role in write_roles
-        )
-
-        if has_edit_permissions or self.name == "admin":
-            allowed_branches = self._lookup.branches_with_bpr(self.repository_node_id)
-            for (target_node_id,) in allowed_branches:
-                yield Edge(
-                    kind=ek.CAN_EDIT_PROTECTION,
-                    start=EdgePath(value=self.node_id, match_by="id"),
-                    end=EdgePath(value=target_node_id, match_by="id"),
-                    properties=EdgeProperties(traversable=True),
-                )
+        for (branch_id,) in self._lookup.branches_with_resolved_protection_rule(
+            self.repository_node_id
+        ):
+            yield Edge(
+                kind=ek.CAN_EDIT_PROTECTION,
+                start=EdgePath(value=self.node_id, match_by="id"),
+                end=EdgePath(value=branch_id, match_by="id"),
+                properties=EdgeProperties(traversable=True),
+            )
 
     @property
     def edges(self):
@@ -1032,8 +1052,7 @@ class RepoRole(BaseAsset):
         yield from self._bypass_push_protected_branch_edges
         yield from self._can_create_branch_edges
         yield from self._can_create_environment_edges
-        yield from self._can_edit_repo_protection_edges
-        yield from self._can_edit_branch_protection_edges
+        yield from self._protection_edit_capability_edges
         yield Edge(
             kind=ek.CAN_ACCESS,
             start=EdgePath(value=self.node_id, match_by="id"),

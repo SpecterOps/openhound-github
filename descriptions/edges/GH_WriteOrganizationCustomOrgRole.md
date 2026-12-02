@@ -18,8 +18,9 @@ Evaluation uses the same normalized permission properties exported on nodes:
 - Active, unexpired classic PATs require `admin:org` in their existing `scopes`
   and owner authority in each recorded authorized organization.
 
-PAT owner authority comes from collected user membership, direct organization
-role assignments, and team assignments including parent-team membership. Role
+The shared `has_organization_permission` resolver checks PAT owner authority
+through collected user membership, direct organization role assignments, and team
+assignments including parent-team membership. Role
 permissions use the same per-organization catalogs and fallback definitions as
 exported role properties. Missing owner authority does not grant access.
 Organization role `base_role` values refer to repository roles and do not add
