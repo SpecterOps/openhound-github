@@ -5,13 +5,11 @@ credential conversion, so evaluation is independent of graph emission order.
 """
 
 from dataclasses import dataclass
-from datetime import timezone
 from functools import cached_property
 
 from openhound.core.lookup import logger
-from openhound.core.models.entries_dataclass import Edge, EdgePath
+from openhound.core.models.entries_dataclass import Edge, EdgePath, EdgeProperties
 
-from openhound_github.graph import GHEdgeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.models.organization_role_management import unexpired
@@ -22,6 +20,11 @@ from openhound_github.secret_scanning_ids import collected_secret_scanning_alert
 MANAGE = "manage_security_products"
 VIEW = "view_secret_scanning_alerts"
 FINE_READ = {"secret_scanning_alerts:read", "secret_scanning_alerts:write"}
+
+
+@dataclass
+class AlertReadEdgeProperties(EdgeProperties):
+    reason: str
 
 
 @dataclass
@@ -147,26 +150,14 @@ class SecretScanningAccess(RepositoryRoleAccess):
             if not reason:
                 continue
 
-            def escape(value):
-                return value.replace("\\", "\\\\").replace("'", "\\'")
-
-            principal = escape(role.node_id)
-            alert = escape(target.node_id)
-            if reason == "organization_security_products":
-                path = "-[:GH_CanAccess]->(:GH_Organization)-[:GH_Contains]->"
-                predicate = f"'{MANAGE}' IN principal.permissions_organization"
-            else:
-                path = "-[:GH_CanAccess|GH_ScopedTo*1..2]->(:GH_Repository)-[:GH_Contains]->"
-                predicate = f"'{VIEW}' IN principal.permissions_repository"
             yield Edge(
                 kind=ek.CAN_READ_SECRET_SCANNING_ALERT,
                 start=EdgePath(value=role.node_id, match_by="id"),
                 end=EdgePath(value=target.node_id, match_by="id"),
-                properties=GHEdgeProperties(
+                properties=AlertReadEdgeProperties(
                     traversable=True,
                     composed=True,
                     reason=reason,
-                    query_composition=f"MATCH p=(principal:{role.kind} {{node_id:'{principal}'}}){path}(:GH_SecretScanningAlert {{node_id:'{alert}'}}) WHERE {predicate} RETURN p",
                 ),
             )
 
@@ -210,144 +201,6 @@ class SecretScanningAccess(RepositoryRoleAccess):
             and MANAGE in (r.properties.get("permissions_organization") or [])
             for r in self.user_roles(user_id, target.org_id)
         )
-
-
-def _cypher_string(value):
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
-
-
-def _owner_authority_composition(target):
-    """Unroll owner assignments and inheritance, then inspect grant properties."""
-    org_id = _cypher_string(target.org_id)
-    matches = (
-        "MATCH owner_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(role:GH_Role)\n"
-        "MATCH authority=(role)-[:GH_CanAccess|GH_ScopedTo*1..2]->(resource)\n"
-    )
-    predicate = (
-        f"(resource.node_id = {org_id} AND '{MANAGE}' IN role.permissions_organization)"
-    )
-    if target.repo_id:
-        repo_id = _cypher_string(target.repo_id)
-        predicate = (
-            f"({predicate} OR (resource.node_id = {repo_id} "
-            f"AND '{VIEW}' IN role.permissions_repository))"
-        )
-    return matches, predicate
-
-
-def _expiration_composition(credential, kind):
-    """Recheck the emission-time expiration evidence when explaining an edge."""
-    expirations = [getattr(credential, "expires_at", None)]
-    if kind == nk.PERSONAL_ACCESS_TOKEN:
-        expirations.append(credential.token_expires_at)
-    known = [
-        expiration if expiration.tzinfo else expiration.replace(tzinfo=timezone.utc)
-        for expiration in expirations
-        if expiration is not None
-    ]
-    if not known:
-        return ""
-    earliest = min(known).astimezone(timezone.utc).isoformat()
-    return f" AND datetime() < datetime({_cypher_string(earliest)})"
-
-
-def credential_composition_query(credential, kind, target, owner_id, reason):
-    """Show grant, resource scope, and owner evidence without the computed edge."""
-    principal = _cypher_string(credential.node_id)
-    alert_id = _cypher_string(target.node_id)
-    expiration = _expiration_composition(credential, kind)
-    fine_grant = (
-        "('secret_scanning_alerts:read' IN credential.permissions_repository "
-        "OR 'secret_scanning_alerts:write' IN credential.permissions_repository)"
-    )
-    if kind in {nk.APP_INSTALLATION, nk.PERSONAL_ACCESS_TOKEN}:
-        org_id = _cypher_string(target.org_id)
-        repo_id = _cypher_string(target.repo_id)
-        query = (
-            f"MATCH p=(credential:{kind} {{node_id:{principal}}})"
-            "-[:GH_CanAccess|GH_ScopedTo*1..2]->"
-            f"(repository:GH_Repository {{node_id:{repo_id}}})"
-            f"-[:GH_Contains]->(alert:GH_SecretScanningAlert {{node_id:{alert_id}}})\n"
-            f"MATCH context=(org:GH_Organization {{node_id:{org_id}}})-[:GH_Contains]->(alert)\n"
-        )
-        if kind == nk.APP_INSTALLATION:
-            return (
-                query + "WHERE credential.target_type = 'Organization' "
-                "AND credential.suspended_at IS NULL AND credential.environmentid = org.node_id "
-                f"AND {fine_grant}\nRETURN p, context"
-            )
-        owner = _cypher_string(owner_id)
-        authority, predicate = _owner_authority_composition(target)
-        return (
-            query
-            + f"MATCH ownership=(owner:GH_User {{node_id:{owner}}})-[:GH_HasPersonalAccessToken]->(credential)\n"
-            + authority
-            + "WHERE credential.token_expired = false AND credential.environmentid = org.node_id "
-            + f"AND {fine_grant} AND {predicate}{expiration}\n"
-            + "RETURN p, context, ownership, owner_roles, authority"
-        )
-
-    owner = _cypher_string(owner_id)
-    query = (
-        f"MATCH ownership=(owner:GH_User {{node_id:{owner}}})"
-        f"-[:GH_HasPersonalAccessToken]->(credential:{kind} {{node_id:{principal}}})\n"
-    )
-    broad_scope = (
-        "('repo' IN credential.scopes OR 'security_events' IN credential.scopes)"
-    )
-    if reason == "classic_scope_and_owner_authority":
-        org_id = _cypher_string(target.org_id)
-        repository_match = ""
-        public_scope = " OR ('public_repo' IN credential.scopes AND alert.repository_private = false)"
-        repository_return = ""
-        if target.repo_id:
-            repo_id = _cypher_string(target.repo_id)
-            repository_match = f"OPTIONAL MATCH repository=(repo:GH_Repository {{node_id:{repo_id}}})-[:GH_Contains]->(alert)\n"
-            repository_return = ", repository"
-        authority, predicate = _owner_authority_composition(target)
-        return (
-            query
-            + "MATCH authorization=(credential)-[:GH_AuthorizedForOrganization]->"
-            + f"(org:GH_Organization {{node_id:{org_id}}})"
-            + f"-[:GH_Contains]->(alert:GH_SecretScanningAlert {{node_id:{alert_id}}})\n"
-            + repository_match
-            + authority
-            + "WHERE credential.credential_state = 'active' "
-            + f"AND ({broad_scope}{public_scope}) "
-            + f"AND {predicate}{expiration}\nRETURN ownership, authorization{repository_return}, owner_roles, authority"
-        )
-
-    enterprise_id = _cypher_string(credential.enterprise_node_id)
-    query += (
-        f"MATCH inventory=(enterprise:GH_Enterprise {{node_id:{enterprise_id}}})-[:GH_Contains]->(credential)\n"
-        "MATCH membership=(enterprise)-[:GH_HasMember|GH_MapsToUser*1..2]->(owner)\n"
-    )
-    enterprise_predicate = (
-        "credential.credential_state = 'active' AND credential.enterprise_authorized = true "
-        f"AND {broad_scope}{expiration}"
-    )
-    if target.owner.get("type") == "User":
-        # Personal alert ownership is exported as the alert's environment ID,
-        # even when its repository was not collected as a separate node.
-        return (
-            query
-            + f"MATCH alert=(target:GH_SecretScanningAlert {{node_id:{alert_id}}})\n"
-            + f"WHERE {enterprise_predicate} AND target.environmentid = owner.node_id\n"
-            + "RETURN ownership, inventory, membership, alert"
-        )
-    org_id = _cypher_string(target.org_id)
-    return (
-        query
-        + f"MATCH context=(enterprise)-[:GH_Contains]->(org:GH_Organization {{node_id:{org_id}}})"
-        + f"-[:GH_Contains]->(alert:GH_SecretScanningAlert {{node_id:{alert_id}}})\n"
-        + "MATCH owner_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(role:GH_OrgRole)\n"
-        + "MATCH authority=(role)-[:GH_CanAccess]->(org)\n"
-        + f"WHERE {enterprise_predicate} AND '{MANAGE}' IN role.permissions_organization "
-        + "AND role.short_name IN ['owners', 'security_manager'] "
-        + "AND (role.source = 'Predefined' OR "
-        + "(role.type = 'default' AND (role.source IS NULL OR role.source = 'Default')))\n"
-        + "RETURN ownership, inventory, membership, context, owner_roles, authority"
-    )
 
 
 def credential_alert_edges(lookup, credential, kind):
@@ -451,12 +304,9 @@ def credential_alert_edges(lookup, credential, kind):
             kind=ek.CAN_READ_SECRET_SCANNING_ALERT,
             start=EdgePath(value=props.node_id, match_by="id"),
             end=EdgePath(value=target.node_id, match_by="id"),
-            properties=GHEdgeProperties(
+            properties=AlertReadEdgeProperties(
                 traversable=True,
                 composed=True,
                 reason=reason,
-                query_composition=credential_composition_query(
-                    credential, kind, target, owner_id, reason
-                ),
             ),
         )

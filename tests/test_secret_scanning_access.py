@@ -22,10 +22,6 @@ from openhound_github.models.personal_access_token_request import (
 )
 from openhound_github.models.secret_scanning_alert import SecretScanningAlert
 from openhound_github.models.secret_scanning_access import MANAGE, VIEW
-from openhound_github.models.secret_scanning_access import (
-    AlertTarget,
-    credential_composition_query,
-)
 from openhound_github.role_ids import role_node_id
 from openhound_github.secret_scanning_ids import secret_scanning_alert_node_id as ssa_id
 from openhound_github.transforms import (
@@ -623,11 +619,7 @@ def targets(item):
     result = edges(item)
     assert all(e.properties.traversable for e in result)
     assert all(e.properties.composed is True for e in result)
-    for edge in result:
-        query = edge.properties.query_composition
-        assert query and "RETURN " in query
-        assert ek.CAN_READ_SECRET_SCANNING_ALERT not in query
-        assert "GH_ViewSecretScanningAlerts" not in query
+    assert all(not hasattr(e.properties, "query_composition") for e in result)
     assert len(result) == len({(e.start.value, e.end.value) for e in result})
     return {e.end.value for e in result}
 
@@ -643,11 +635,12 @@ def test_role_permissions_distinguish_org_wide_and_scoped_access(lookup):
             "organization", 101, name if builtin else raw_id, builtin=builtin
         )
         assert rid in readers
-        assert (
-            "GH_ViewSecretScanningAlerts"
-            not in readers[rid].properties.query_composition
+        expected = (
+            "scoped_repository_alert_permission"
+            if name == "scoped"
+            else "organization_security_products"
         )
-        assert "permissions_" in readers[rid].properties.query_composition
+        assert readers[rid].properties.reason == expected
     assert role_node_id("repository", 1, 77, builtin=False) in readers
     assert role_node_id("repository", 2, 77, builtin=False) not in readers
     assert not any(
@@ -835,15 +828,17 @@ def test_classic_missing_grants_owner_or_authorization(lookup, overrides):
 def test_enterprise_classic_route_filters_to_org_owners_and_security_managers(
     lookup, owner
 ):
-    assert targets(
-        credential(
-            lookup,
-            "classic",
-            owner_id=owner,
-            enterprise_authorized=True,
-            authorized_organizations=[],
-        )
-    ) == {ssa_id(1, 1), ssa_id(2, 1)}
+    item = credential(
+        lookup,
+        "classic",
+        owner_id=owner,
+        enterprise_authorized=True,
+        authorized_organizations=[],
+    )
+    assert targets(item) == {ssa_id(1, 1), ssa_id(2, 1)}
+    assert {e.properties.reason for e in edges(item)} == {
+        "enterprise_filtered_classic_access"
+    }
 
 
 @pytest.mark.parametrize(
@@ -915,10 +910,7 @@ def test_secret_scanning_alert_asset_uses_new_property_evaluator(lookup):
     assert not any(name.startswith("query_") for name in vars(item.as_node.properties))
     result = edges(item)
     assert result
-    assert all(
-        "GH_ViewSecretScanningAlerts" not in e.properties.query_composition
-        for e in result
-    )
+    assert all(not hasattr(e.properties, "query_composition") for e in result)
     assert all(e.properties.composed for e in result)
 
 
@@ -1035,84 +1027,30 @@ def test_schema_keeps_scanning_capability_visible_for_all_credential_types():
         if r["name"] == ek.CAN_READ_SECRET_SCANNING_ALERT
     )
     assert edge["is_traversable"] is True
+    panel = edge["info"]["supporting_access"]
+    assert panel["title"] == "Composition"
+    query = panel["markdown"]["content"]
+    assert ".Properties.reason" in query
+    assert ".Source.Properties.node_id" in query
+    assert ".Target.Properties.node_id" in query
+    assert ek.CAN_READ_SECRET_SCANNING_ALERT not in query
+    assert "query_composition" not in query
+    assert "OPTIONAL MATCH repository_path=" in query
+    assert "'public_repo' IN source.scopes AND alert.repository_private = false" in query
 
 
-@pytest.mark.parametrize("kind", ["app", "fine", "classic"])
-def test_credential_composition_explains_grants_scope_and_owner(lookup, kind):
-    query = edges(credential(lookup, kind))[0].properties.query_composition
-    assert ssa_id(1, 1) in query
-    if kind == "app":
-        assert "secret_scanning_alerts:read" in query
-        assert "secret_scanning_alerts:write" in query
-        assert "GH_CanAccess|GH_ScopedTo*1..2" in query
-        assert "suspended_at IS NULL" in query
-        assert "GH_HasPersonalAccessToken" not in query
-    else:
-        assert "GH_HasPersonalAccessToken" in query
-        assert "GH_HasRole|GH_HasBaseRole|GH_MemberOf*1.." in query
-        assert "'U_3'" in query
-        assert "role.permissions_organization" in query
-        assert "role.permissions_repository" in query
-        if kind == "classic":
-            assert "GH_AuthorizedForOrganization" in query
-            assert "'security_events' IN credential.scopes" in query
-            assert "'public_repo' IN credential.scopes" in query
-            assert "alert.repository_private = false" in query
-        else:
-            assert "secret_scanning_alerts:read" in query
-            assert "credential.token_expired = false" in query
-            assert "GH_AuthorizedForOrganization" not in query
-
-
-def test_enterprise_composition_shows_filtered_membership_and_role(lookup):
-    item = credential(
-        lookup,
-        "classic",
-        owner_id=1,
-        enterprise_authorized=True,
-        authorized_organizations=[],
-    )
-    for edge in edges(item):
-        assert edge.properties.composed is True
-        query = edge.properties.query_composition
-        assert "credential.enterprise_authorized = true" in query
-        assert "GH_HasMember|GH_MapsToUser*1..2" in query
-        assert "role.short_name IN ['owners', 'security_manager']" in query
-        assert "manage_security_products" in query
-        assert "GH_AuthorizedForOrganization" not in query
-        assert "'E_1'" in query
-
-
-def test_personal_enterprise_composition_shows_owner_property_evidence(lookup):
-    insert(
-        lookup.client,
-        "secret_scanning_alerts",
-        alert_row("R_9", "enterprise", True, "U_3", "User"),
-    )
-    item = credential(
-        lookup, "classic", enterprise_authorized=True, authorized_organizations=[]
-    )
-    (edge,) = edges(item)
-    assert edge.properties.composed is True
-    query = edge.properties.query_composition
-    assert "target.environmentid = owner.node_id" in query
-    assert "GH_HasMember|GH_MapsToUser*1..2" in query
-    assert "GH_AuthorizedForOrganization" not in query
-    assert "owner_roles" not in query
-
-
-def test_composition_escapes_identifiers(lookup):
-    item = credential(lookup)
-    target = AlertTarget("SSA_quote'\\_1", "O_1", "R_1", 1, True, {})
-    query = credential_composition_query(
-        item,
-        "GH_PersonalAccessToken",
-        target,
-        "U_quote'\\",
-        "token_and_owner_repository_authority",
-    )
-    assert "SSA_quote\\'\\\\_1" in query
-    assert "U_quote\\'\\\\" in query
+@pytest.mark.parametrize(
+    "kind,reason",
+    [
+        ("app", "installation_repository_grant"),
+        ("fine", "token_and_owner_repository_authority"),
+        ("classic", "classic_scope_and_owner_authority"),
+    ],
+)
+def test_credential_alert_edges_export_reason_without_query(lookup, kind, reason):
+    edge = next(e for e in edges(credential(lookup, kind)) if e.end.value == ssa_id(1, 1))
+    assert edge.properties.reason == reason
+    assert not hasattr(edge.properties, "query_composition")
 
 
 def test_org_alert_without_repository_identity_is_skipped(lookup):
@@ -1143,20 +1081,11 @@ def test_selected_installation_grant_cannot_claim_a_different_target(lookup):
 
 
 @pytest.mark.parametrize("scope", ["repo", "security_events"])
-def test_classic_org_grant_composition_survives_uncollected_repository(lookup, scope):
+def test_classic_org_grant_survives_uncollected_repository(lookup, scope):
     lookup.client.execute("DELETE FROM github.repositories WHERE node_id = 'R_1'")
     item = credential(lookup, "classic", owner_id=1, scopes=[scope])
     edge = next(e for e in edges(item) if e.end.value == ssa_id(1, 1))
-    query = edge.properties.query_composition
-    assert "OPTIONAL MATCH repository=" in query
-    assert "GH_AuthorizedForOrganization" in query
-    assert "manage_security_products" in query
-    assert (
-        "'public_repo' IN credential.scopes AND alert.repository_private = false"
-        in query
-    )
-    # A bare mandatory repository path would remove the org-grant evidence.
-    assert "\nMATCH repository=" not in query
+    assert edge.properties.reason == "classic_scope_and_owner_authority"
 
 
 def test_public_only_classic_scope_still_needs_positive_public_evidence(lookup):
@@ -1245,37 +1174,17 @@ def test_pat_owner_native_enterprise_team_grants_only_assigned_repositories(
     assert targets(credential(lookup, kind)) == set()
 
 
-@pytest.mark.parametrize(
-    "kind,reason",
-    [
-        ("fine", "token_and_owner_repository_authority"),
-        ("classic", "classic_scope_and_owner_authority"),
-        ("classic", "enterprise_filtered_classic_access"),
-    ],
-)
-def test_token_composition_rechecks_earliest_expiration(lookup, kind, reason):
-    earlier = NOW + timedelta(days=1)
+def test_fine_token_eligibility_checks_both_expirations(lookup):
     later = NOW + timedelta(days=2)
-    overrides = {"expires_at": later}
-    if kind == "fine":
-        overrides["token_expires_at"] = earlier
-    item = credential(lookup, kind, **overrides)
-    target = lookup.secret_scanning_access().alerts[0]
-    node_kind = (
-        "GH_PersonalAccessToken" if kind == "fine" else "GH_ClassicPersonalAccessToken"
-    )
-    query = credential_composition_query(item, node_kind, target, "U_3", reason)
-    expected = earlier if kind == "fine" else later
-    assert f"datetime() < datetime('{expected.isoformat()}')" in query
-    # The fine-grained token may also have an earlier naive expires_at value.
-    if kind == "fine":
-        item.expires_at = (NOW - timedelta(days=1)).replace(tzinfo=None)
-        query = credential_composition_query(item, node_kind, target, "U_3", reason)
-        assert (NOW - timedelta(days=1)).isoformat() in query
-        assert edges(item) == []
+    expired = (NOW - timedelta(days=1)).replace(tzinfo=None)
+    for expirations in (
+        {"expires_at": later, "token_expires_at": expired},
+        {"expires_at": expired, "token_expires_at": later},
+    ):
+        assert targets(credential(lookup, "fine", **expirations)) == set()
 
 
-def test_public_only_composition_uses_alert_visibility_without_repository_node(lookup):
+def test_public_only_grant_uses_alert_visibility_without_repository_node(lookup):
     lookup.client.execute("DELETE FROM github.repositories WHERE node_id = 'R_2'")
     row = alert_row("R_2", private=False)
     alert = SecretScanningAlert.model_validate(row)
@@ -1283,15 +1192,7 @@ def test_public_only_composition_uses_alert_visibility_without_repository_node(l
     assert alert.as_node.properties.repository_private is False
     (edge,) = edges(credential(lookup, "classic", owner_id=1, scopes=["public_repo"]))
     assert edge.end.value == alert.node_id
-    query = edge.properties.query_composition
-    assert (
-        "'public_repo' IN credential.scopes AND alert.repository_private = false"
-        in query
-    )
-    assert "GH_AuthorizedForOrganization" in query
-    assert "manage_security_products" in query
-    assert "\nMATCH repository=" not in query
-    assert "repo.private" not in query and "repo.visibility" not in query
+    assert edge.properties.reason == "classic_scope_and_owner_authority"
 
 
 @pytest.mark.parametrize("flags", [(False, True), (True, False)])
