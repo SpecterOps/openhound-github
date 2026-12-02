@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from openhound.core.models.entries_dataclass import EdgeProperties
 from openhound.core.models.entries_dataclass import Node as BaseNode
@@ -32,6 +32,14 @@ class GHNode(BaseNode):
         )
         if source_kind not in self.kinds:
             self.kinds.append(source_kind)
+
+    def model_dump(self) -> dict:
+        """Omit false collection flags for pickers that check property presence."""
+        node = asdict(self)
+        properties = node["properties"]
+        if properties.get("collected") is False:
+            del properties["collected"]
+        return node
 
 
 @dataclass

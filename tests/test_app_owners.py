@@ -199,4 +199,4 @@ def test_owner_resource_collects_and_converts_deduplicated_identities(
     GraphContent.model_validate(graph[0])
     node = graph[0]["graph"]["content"]
     assert node["id"] == "OWNER_1"
-    assert node["properties"]["collected"] is False
+    assert "collected" not in node["properties"]

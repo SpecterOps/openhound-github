@@ -11,6 +11,8 @@ the full Organization node regardless of ingestion order:
 
 from unittest.mock import MagicMock
 
+from openhound.sources.opengraph.source import _generate_graph_content
+
 from openhound_github.models import EnterpriseOrganization, EnterpriseTeamOrganization
 
 
@@ -62,15 +64,27 @@ def test_collected_resolved_per_node_id_in_multi_org_enterprise() -> None:
 
     lookup = MagicMock()
     lookup.org_login_for_id.side_effect = fake_lookup
+    lookup.enterprise_id.return_value = "ENT_NODE_1"
 
     collected_org = _make_org(node_id="ORG_NODE_COLLECTED", login="collected")
-    collected_org._lookup = lookup
-
     stub_org = _make_org(node_id="ORG_NODE_STUB", login="stub")
-    stub_org._lookup = lookup
 
-    assert collected_org.as_node.properties.collected is True
-    assert stub_org.as_node.properties.collected is False
+    def apply_context(org):
+        org._lookup = lookup
+
+    graph = _generate_graph_content(
+        [org.model_dump() for org in (collected_org, stub_org)],
+        EnterpriseOrganization,
+        150,
+        apply_context,
+    )
+    properties_by_id = {
+        entry["graph"]["content"]["id"]: entry["graph"]["content"]["properties"]
+        for entry in graph
+        if entry["graph"]["entity_type"] == "node"
+    }
+    assert properties_by_id["ORG_NODE_COLLECTED"]["collected"] is True
+    assert "collected" not in properties_by_id["ORG_NODE_STUB"]
 
 
 def test_enterprise_team_organization_links_native_team_directly_to_org() -> None:
