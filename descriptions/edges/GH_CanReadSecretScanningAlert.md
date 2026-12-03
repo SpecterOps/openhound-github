@@ -48,21 +48,19 @@ Expired tokens, inactive classic tokens, pending PAT requests, and unresolved
 owner authority receive no credential path. Enterprise membership or the API
 reference payload's `permissionless_access_declared` flag alone does not grant
 access. The enterprise route is not used for App or fine-grained tokens.
-Composition queries compare the current time with the earliest collected token
-expiration, including both fine-grained expiration fields, in addition to recorded
-state. They explain the collected grant rather than re-querying GitHub.
+The collector evaluates expiration during conversion. The schema's
+**Composition** accordion also checks the recorded state and requires the
+current time to precede every expiration bound present on the token node. It
+checks `token_expires_at` and `expires_at` for fine-grained PATs, and
+`expires_at` for classic PATs.
 
 Every edge is marked `composed: true` and `traversable: true` and includes a
-`reason` and `query_composition`. Role queries show permission properties and
-resource scope using `organization_security_products` or
-`scoped_repository_alert_permission`. Installation queries show the granted
-repository permission and installation scope. PAT queries additionally show
-ownership, unrolled role assignments/inheritance, and the owner's permission
-properties and resource scope. Enterprise classic queries show enterprise
-membership and authorization plus the eligible organization role or personal
-ownership evidence. Composition queries explain the collected graph evidence;
-expiration is evaluated during conversion. No query relies on the computed read
-edge or legacy permission edges.
+`reason` that the accordion uses to select the supporting query. Role queries
+show permissions and resource scope. Installation queries show the repository
+grant and installation scope. PAT queries also show ownership, role assignments
+and inheritance, and the owner's permissions and resource scope. Enterprise
+classic PAT queries show enterprise membership and authorization along with
+organization-role or personal-ownership evidence.
 Duplicate raw alert records are collapsed for credential capabilities. No alert
 update capability is implied by the read edge, and no alert secret value is loaded
 by the authorization evaluator.

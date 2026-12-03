@@ -275,6 +275,34 @@ def test_expired_fine_grained_flags_and_secondary_expiration(lookup):
 
 
 @pytest.mark.parametrize(
+    "expiration_fields",
+    [(), ("expires_at",), ("token_expires_at",), ("expires_at", "token_expires_at")],
+)
+def test_fine_grained_pat_exports_unexpired_bounds(lookup, expiration_fields):
+    assign(lookup)
+    expiration_bounds = {
+        "expires_at": NOW + timedelta(days=1),
+        "token_expires_at": NOW + timedelta(days=2),
+    }
+    item = asset(
+        "fine_grained",
+        lookup,
+        **{
+            field: expiration_bounds[field].replace(tzinfo=None)
+            for field in expiration_fields
+        },
+    )
+
+    properties = item.as_node.model_dump()["properties"]
+    for field, expiration in expiration_bounds.items():
+        if field in expiration_fields:
+            assert properties[field].isoformat() == expiration.isoformat()
+        else:
+            assert properties[field] is None
+    assert capability_edges(item)
+
+
+@pytest.mark.parametrize(
     "overrides",
     [
         {"suspended_at": NOW},
@@ -381,3 +409,15 @@ def test_schema_panels_include_new_source_kinds():
         "markdown"
     ]["content"]
     assert "(:GH_OrgRole)-[:GH_WriteOrganizationCustomOrgRole]" not in inbound
+    expiration_check = (
+        "source.token_expired = false AND "
+        "(source.token_expires_at IS NULL OR datetime() < datetime(source.token_expires_at)) AND "
+        "(source.expires_at IS NULL OR datetime() < datetime(source.expires_at))"
+    )
+    relationships = {edge["name"]: edge for edge in schema["relationship_kinds"]}
+    for kind in (
+        ek.WRITE_ORGANIZATION_CUSTOM_ORG_ROLE,
+        ek.CAN_READ_SECRET_SCANNING_ALERT,
+    ):
+        panel = relationships[kind]["info"]["supporting_access"]
+        assert expiration_check in panel["markdown"]["content"]
