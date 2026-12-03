@@ -473,7 +473,9 @@ class AppInstallation(BaseAsset):
         if not (
             grants.repository
             and self.repository_selection == "all"
-            and "administration:write" in permissions["permissions_repository"]
+            and {"administration:write", "repository_creation:write"}.intersection(
+                permissions["permissions_repository"]
+            )
         ):
             return
         creation_flags = self._lookup.members_can_create_repository(org_login)

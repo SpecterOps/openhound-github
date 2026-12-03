@@ -46,6 +46,10 @@ Direct organization reads require `organization_actions_variables:read` or
 organization grant independently of repository selection.
 [GitHub Actions variables REST API](https://docs.github.com/en/rest/actions/variables)
 
+PAT expiration is checked at conversion and again when running the Composition
+query. An imported edge can remain in pathfinding until the graph refresh
+retires it.
+
 ### GitHub App installations
 
 An unsuspended organization installation uses its own repository Variables,
@@ -53,12 +57,12 @@ Environments, or organization Variables grants. Repository-mediated reads
 follow its all-repository or selected-repository coverage. Direct organization
 reads use the installation's organization Variables grant.
 
-An all-repositories installation with `administration:write` and repository
-Variables access can also reach a nonempty organization-variable scope when
-the collected organization-wide creation policy permits a repository of the
-required visibility. This route targets the collected scope. The new
-repository receives variables according to the scope's visibility.
-[Create an organization repository](https://docs.github.com/en/rest/repos/repos#create-an-organization-repository),
+An all-repositories installation with repository Variables access and either
+`administration:write` or `repository_creation:write` can also reach a nonempty
+organization-variable scope when the collected organization-wide creation
+policy permits a repository of the required visibility. The new repository
+receives variables according to the scope's visibility.
+[Create an organization repository](https://docs.github.com/en/enterprise-cloud@latest/rest/repos/repos#create-an-organization-repository),
 [Restricting repository creation in an organization](https://docs.github.com/en/organizations/managing-organization-settings/restricting-repository-creation-in-your-organization)
 
 An individual read targets the variable's existing node ID. Variables with the

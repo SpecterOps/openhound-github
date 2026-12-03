@@ -576,6 +576,22 @@ def test_fine_grained_pat_variable_reads_follow_scope_and_owner(
             (ALL_REPOSITORIES_SCOPE, PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE),
         ),
         (
+            {"actions_variables": "read", "repository_creation": "write"},
+            "all",
+            (False, False, False, True),
+            {},
+            {"repo"},
+            (ALL_REPOSITORIES_SCOPE, PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE),
+        ),
+        (
+            {"actions_variables": "read", "repository_creation": "read"},
+            "all",
+            (False, False, False, True),
+            {},
+            {"repo"},
+            (),
+        ),
+        (
             {"actions_variables": "read", "administration": "write"},
             "all",
             (None, None, None, None),
