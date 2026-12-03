@@ -14,6 +14,10 @@ from openhound_github.app_installation_ids import (
 )
 from openhound_github.runner_ids import runner_group_node_id, runner_node_id
 from openhound_github.enterprise_team_ids import enterprise_team_node_id
+from openhound_github.workflow_reference_scope import (
+    WorkflowReferenceCandidate,
+    WorkflowReferenceKind,
+)
 
 
 _SCHEMA_IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -708,31 +712,24 @@ class GithubLookup(LookupManager):
         ]
 
     @lru_cache
-    def workflow_step_secret_reference_names(self, job_node_id: str) -> list[str]:
-        """Return unique secret names statically referenced by steps in a job."""
-        names: list[str] = []
-        seen: set[str] = set()
-        for (raw_references,) in self._find_all_objects(
+    def workflow_step_secret_references(
+        self, job_node_id: str
+    ) -> tuple[tuple[str, str | None], ...]:
+        """Return each referenced secret name with its step's environment."""
+        references = {}
+        for raw_references, environment in self._find_all_objects(
             f"""
-            SELECT secret_references
+            SELECT secret_references, job_environment
             FROM {self.schema}.workflow_steps
             WHERE job_node_id = ?
             """,
             [job_node_id],
         ):
             for reference in self._json_list(raw_references):
-                if not isinstance(reference, dict):
-                    continue
-                name = reference.get("name")
-                if name is None:
-                    continue
-                name = str(name)
-                key = name.casefold()
-                if key in seen:
-                    continue
-                seen.add(key)
-                names.append(name)
-        return names
+                if isinstance(reference, dict) and reference.get("name") is not None:
+                    name = str(reference["name"])
+                    references.setdefault((name.casefold(), environment), (name, environment))
+        return tuple(references.values())
 
     @lru_cache
     def enterprise_idp_for_scope(
@@ -1634,6 +1631,75 @@ class GithubLookup(LookupManager):
             """,
             [repo_node_id],
         )
+
+    def require_workflow_reference_scope(self) -> None:
+        """Reject old or incomplete lookup files before graph conversion starts."""
+        try:
+            self.client.execute(f"""
+                SELECT step.job_environment
+                FROM {self.schema}.workflow_steps AS step
+                CROSS JOIN {self.schema}.workflow_reference_targets
+                CROSS JOIN {self.schema}.workflow_reference_grants
+                LIMIT 0
+            """)
+        except (duckdb.CatalogException, duckdb.BinderException) as error:
+            raise ValueError(
+                "The GitHub lookup is missing workflow reference data. "
+                "Rerun openhound preproc github with the collected input and lookup file."
+            ) from error
+
+    @lru_cache
+    def workflow_reference_candidates(
+        self,
+        kind: WorkflowReferenceKind,
+        name: str,
+        repository_node_id: str,
+        environment_name: str | None = None,
+        *,
+        include_all_environments: bool = False,
+    ) -> tuple[WorkflowReferenceCandidate, ...]:
+        """Return same-name targets eligible for a repository and job environment."""
+        rows = self._find_all_objects(
+            f"""
+            WITH requested_targets AS (
+                SELECT *
+                FROM {self.schema}.workflow_reference_targets
+                WHERE kind = ? AND reference_name = upper(?)
+            )
+            SELECT scope, node_id, environment_name
+            FROM requested_targets
+            WHERE repository_node_id = ?
+              AND (scope = 'repository' OR ? OR environment_name = lower(?))
+            UNION ALL
+            SELECT target.scope, target.node_id, target.environment_name
+            FROM requested_targets AS target
+            JOIN {self.schema}.repositories AS repo
+              ON repo.node_id = ? AND lower(repo.org_login) = target.org_login
+            WHERE target.scope = 'organization'
+              AND (
+                  target.visibility = 'all'
+                  OR (target.visibility = 'private'
+                      AND repo.visibility IN ('private', 'internal'))
+                  OR (target.visibility = 'selected' AND EXISTS (
+                      SELECT 1
+                      FROM {self.schema}.workflow_reference_grants AS grant_row
+                      WHERE grant_row.kind = target.kind
+                        AND grant_row.reference_name = target.reference_name
+                        AND grant_row.org_login = target.org_login
+                        AND grant_row.repository_node_id = repo.node_id
+                  ))
+              )
+            """,
+            [
+                kind,
+                name,
+                repository_node_id,
+                include_all_environments,
+                environment_name,
+                repository_node_id,
+            ],
+        )
+        return tuple(WorkflowReferenceCandidate(*row) for row in rows)
 
     @lru_cache
     def org_secret(self, secret_name: str, org_login: str):

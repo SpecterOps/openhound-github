@@ -9,11 +9,9 @@ from openhound.core.asset import (  # type: ignore[import-untyped]
     NodeDef,
 )
 from openhound.core.models.entries_dataclass import (  # type: ignore[import-untyped]
-    ConditionalEdgePath,
     Edge,
     EdgePath,
     EdgeProperties,
-    PropertyMatch,
 )
 from pydantic import Field
 
@@ -23,7 +21,7 @@ from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
 from openhound_github.models.workflow_reference import (
     WorkflowReference,
-    resolved_secret_targets,
+    resolved_reference_node_ids,
 )
 
 
@@ -192,87 +190,37 @@ class WorkflowStep(BaseAsset):
             ),
         )
 
-    def _resolved_secret_targets(self, references: list[WorkflowReference]):
-        return resolved_secret_targets(
-            self._lookup,
-            references,
-            repository_node_id=self.repository_node_id,
-            org_login=self.org_login,
-            org_node_id=self.org_node_id,
-            environment=self.job_environment,
-        )
-
     @property
     def _uses_secret_edges(self):
-        for kind, property_matchers in self._resolved_secret_targets(
-            self.secret_references
+        for node_id in resolved_reference_node_ids(
+            self._lookup,
+            self.secret_references,
+            kind="secret",
+            repository_node_id=self.repository_node_id,
+            environment=self.job_environment,
         ):
             yield Edge(
                 kind=ek.USES_SECRET,
                 start=EdgePath(value=self.node_id, match_by="id"),
-                end=ConditionalEdgePath(
-                    kind=kind,
-                    property_matchers=property_matchers,
-                ),
+                end=EdgePath(value=node_id, match_by="id"),
                 properties=EdgeProperties(traversable=False),
             )
 
     @property
     def _uses_variable_edges(self):
-        for ref in self.variable_references:
-            if self._lookup.repo_variable(ref.name, self.repository_node_id):
-                yield Edge(
-                    kind=ek.USES_VARIABLE,
-                    start=EdgePath(value=self.node_id, match_by="id"),
-                    end=ConditionalEdgePath(
-                        kind=nk.REPO_VARIABLE,
-                        property_matchers=[
-                            PropertyMatch(key="name", value=ref.name.upper()),
-                            PropertyMatch(
-                                key="repository_id", value=self.repository_node_id
-                            ),
-                        ],
-                    ),
-                    properties=EdgeProperties(traversable=False),
-                )
-            if self._lookup.org_variable(ref.name, self.org_login):
-                yield Edge(
-                    kind=ek.USES_VARIABLE,
-                    start=EdgePath(value=self.node_id, match_by="id"),
-                    end=ConditionalEdgePath(
-                        kind=nk.ORG_VARIABLE,
-                        property_matchers=[
-                            PropertyMatch(key="name", value=ref.name.upper()),
-                            PropertyMatch(
-                                key="environmentid", value=self.org_node_id
-                            ),
-                        ],
-                    ),
-                    properties=EdgeProperties(traversable=False),
-                )
-
-            if self.job_environment and "${{" not in self.job_environment:
-                if self._lookup.environment_variable_for_environment(
-                    ref.name, self.repository_node_id, self.job_environment
-                ):
-                    yield Edge(
-                        kind=ek.USES_VARIABLE,
-                        start=EdgePath(value=self.node_id, match_by="id"),
-                        end=ConditionalEdgePath(
-                            kind=nk.ENVIRONMENT_VARIABLE,
-                            property_matchers=[
-                                PropertyMatch(key="name", value=ref.name.upper()),
-                                PropertyMatch(
-                                    key="deployment_environment_name",
-                                    value=self.job_environment,
-                                ),
-                                PropertyMatch(
-                                    key="repository_id", value=self.repository_node_id
-                                ),
-                            ],
-                        ),
-                        properties=EdgeProperties(traversable=False),
-                    )
+        for node_id in resolved_reference_node_ids(
+            self._lookup,
+            self.variable_references,
+            kind="variable",
+            repository_node_id=self.repository_node_id,
+            environment=self.job_environment,
+        ):
+            yield Edge(
+                kind=ek.USES_VARIABLE,
+                start=EdgePath(value=self.node_id, match_by="id"),
+                end=EdgePath(value=node_id, match_by="id"),
+                properties=EdgeProperties(traversable=False),
+            )
 
     @property
     def _has_step_edge(self):

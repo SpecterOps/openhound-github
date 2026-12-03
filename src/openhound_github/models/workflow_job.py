@@ -23,12 +23,15 @@ from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
 from openhound_github.models.permissions import normalize_permission_declaration
 from openhound_github.models.workflow import (
+    VARIABLE_REFERENCE_RE,
     parse_runs_on_selector,
+    references,
     resolve_effective_github_token_permissions,
 )
 from openhound_github.models.workflow_reference import (
+    ENVIRONMENT_NAME_CONTEXT,
     WorkflowReference,
-    resolved_secret_targets,
+    resolved_reference_node_ids,
 )
 
 TEMPLATE_RE = re.compile(r"\$\{\{\s*[^}]+?\s*\}\}")
@@ -324,89 +327,52 @@ class WorkflowJob(BaseAsset):
             ),
         )
 
-    def _resolved_secret_targets(self, references: list[WorkflowReference]):
-        return resolved_secret_targets(
+    def _resolved_secret_targets(
+        self, references: list[WorkflowReference], environment: str | None
+    ):
+        return resolved_reference_node_ids(
             self._lookup,
             references,
+            kind="secret",
             repository_node_id=self.repository_node_id,
-            org_login=self.org_login,
-            org_node_id=self.org_node_id,
-            environment=self.environment,
+            environment=environment,
         )
 
     @property
     def _uses_secret_edges(self):
-        for kind, property_matchers in self._resolved_secret_targets(
-            self.secret_references
+        for node_id in self._resolved_secret_targets(
+            self.secret_references, self.environment
         ):
             yield Edge(
                 kind=ek.USES_SECRET,
                 start=EdgePath(value=self.node_id, match_by="id"),
-                end=ConditionalEdgePath(
-                    kind=kind,
-                    property_matchers=property_matchers,
-                ),
+                end=EdgePath(value=node_id, match_by="id"),
                 properties=EdgeProperties(traversable=False),
             )
 
     @property
     def _uses_variable_edges(self):
-        for ref in self.variable_references:
-            if self._lookup.repo_variable(ref.name, self.repository_node_id):
-                yield Edge(
-                    kind=ek.USES_VARIABLE,
-                    start=EdgePath(value=self.node_id, match_by="id"),
-                    end=ConditionalEdgePath(
-                        kind=nk.REPO_VARIABLE,
-                        property_matchers=[
-                            PropertyMatch(key="name", value=ref.name.upper()),
-                            PropertyMatch(
-                                key="repository_id", value=self.repository_node_id
-                            ),
-                        ],
-                    ),
-                    properties=EdgeProperties(traversable=False),
-                )
-
-            if self.environment and "${{" not in self.environment:
-                if self._lookup.environment_variable_for_environment(
-                    ref.name, self.repository_node_id, self.environment
-                ):
-                    yield Edge(
-                        kind=ek.USES_VARIABLE,
-                        start=EdgePath(value=self.node_id, match_by="id"),
-                        end=ConditionalEdgePath(
-                            kind=nk.ENVIRONMENT_VARIABLE,
-                            property_matchers=[
-                                PropertyMatch(key="name", value=ref.name.upper()),
-                                PropertyMatch(
-                                    key="deployment_environment_name",
-                                    value=self.environment,
-                                ),
-                                PropertyMatch(
-                                    key="repository_id",
-                                    value=self.repository_node_id,
-                                ),
-                            ],
-                        ),
-                        properties=EdgeProperties(traversable=False),
-                    )
-
-            if self._lookup.org_variable(ref.name, self.org_login):
-                yield Edge(
-                    kind=ek.USES_VARIABLE,
-                    start=EdgePath(value=self.node_id, match_by="id"),
-                    end=ConditionalEdgePath(
-                        kind=nk.ORG_VARIABLE,
-                        property_matchers=[
-                            PropertyMatch(key="name", value=ref.name.upper()),
-                            PropertyMatch(
-                                key="environmentid", value=self.org_node_id
-                            ),
-                        ],
-                    ),
-                    properties=EdgeProperties(traversable=False),
-                )
+        # The selector runs before the environment is known and is retained in old snapshots.
+        selector_references = references(
+            VARIABLE_REFERENCE_RE, self.environment, ENVIRONMENT_NAME_CONTEXT
+        )
+        variable_references = [
+            *self.variable_references,
+            *(WorkflowReference(**ref) for ref in selector_references),
+        ]
+        for node_id in resolved_reference_node_ids(
+            self._lookup,
+            variable_references,
+            kind="variable",
+            repository_node_id=self.repository_node_id,
+            environment=self.environment,
+        ):
+            yield Edge(
+                kind=ek.USES_VARIABLE,
+                start=EdgePath(value=self.node_id, match_by="id"),
+                end=EdgePath(value=node_id, match_by="id"),
+                properties=EdgeProperties(traversable=False),
+            )
 
     @property
     def _has_job_edge(self):
@@ -541,25 +507,12 @@ class WorkflowJob(BaseAsset):
                 ),
             )
 
-    def _can_access_secret_query(
-        self,
-        secret_kind: str,
-        property_matchers: list[PropertyMatch],
-        source: str,
-    ) -> str:
-        properties = ", ".join(
-            f"{matcher.key}:'{_escape_cypher_string(matcher.value)}'"
-            for matcher in property_matchers
-        )
-        if source == "job":
-            return (
-                f"MATCH p=(:GH_WorkflowJob {{node_id:'{self.node_id}'}})"
-                f"-[:GH_UsesSecret]->(:{secret_kind} {{{properties}}}) RETURN p"
-            )
+    def _can_access_secret_query(self, secret_node_id: str, *, through_step: bool) -> str:
+        step_path = "-[:GH_Contains]->(:GH_WorkflowStep)" if through_step else ""
         return (
-            f"MATCH p=(:GH_WorkflowJob {{node_id:'{self.node_id}'}})"
-            "-[:GH_Contains]->(:GH_WorkflowStep)"
-            f"-[:GH_UsesSecret]->(:{secret_kind} {{{properties}}}) RETURN p"
+            f"MATCH p=(:GH_WorkflowJob {{node_id:'{_escape_cypher_string(self.node_id)}'}})"
+            f"{step_path}-[:GH_UsesSecret]->"
+            f"(:GH_Secret {{node_id:'{_escape_cypher_string(secret_node_id)}'}}) RETURN p"
         )
 
     @property
@@ -572,39 +525,30 @@ class WorkflowJob(BaseAsset):
 
     @property
     def _can_access_secret_edges(self):
-        references = [
-            (
-                "step",
-                WorkflowReference(name=name),
+        targets: dict[str, bool] = {}
+        for name, environment in self._lookup.workflow_step_secret_references(self.node_id):
+            for node_id in self._resolved_secret_targets(
+                [WorkflowReference(name=name)], environment
+            ):
+                targets[node_id] = True
+        for node_id in self._resolved_secret_targets(
+            self._job_runtime_secret_references, self.environment
+        ):
+            targets.setdefault(node_id, False)
+
+        for node_id, through_step in targets.items():
+            yield Edge(
+                kind=ek.CAN_ACCESS_SECRET,
+                start=EdgePath(value=self.node_id, match_by="id"),
+                end=EdgePath(value=node_id, match_by="id"),
+                properties=GHEdgeProperties(
+                    traversable=True,
+                    composed=True,
+                    query_composition=self._can_access_secret_query(
+                        node_id, through_step=through_step
+                    ),
+                ),
             )
-            for name in self._lookup.workflow_step_secret_reference_names(self.node_id)
-        ]
-        references.extend(("job", ref) for ref in self._job_runtime_secret_references)
-        seen_targets: set[tuple[str, tuple[tuple[str, str | None], ...]]] = set()
-        for source, reference in references:
-            for kind, property_matchers in self._resolved_secret_targets([reference]):
-                target = (
-                    kind,
-                    tuple((matcher.key, matcher.value) for matcher in property_matchers),
-                )
-                if target in seen_targets:
-                    continue
-                seen_targets.add(target)
-                yield Edge(
-                    kind=ek.CAN_ACCESS_SECRET,
-                    start=EdgePath(value=self.node_id, match_by="id"),
-                    end=ConditionalEdgePath(
-                        kind=kind,
-                        property_matchers=property_matchers,
-                    ),
-                    properties=GHEdgeProperties(
-                        traversable=True,
-                        composed=True,
-                        query_composition=self._can_access_secret_query(
-                            kind, property_matchers, source
-                        ),
-                    ),
-                )
 
     @property
     def edges(self):

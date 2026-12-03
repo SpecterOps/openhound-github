@@ -10,6 +10,7 @@ from openhound_github.models.workflow import (
 )
 from openhound_github.models.workflow_job import WorkflowJob
 from openhound_github.models.workflow_step import WorkflowStep
+from openhound_github.workflow_reference_scope import WorkflowReferenceCandidate
 
 
 ORG_NODE_ID = "MDEyOk9yZ2FuaXphdGlvbjE="
@@ -442,19 +443,31 @@ def test_workflow_job_emits_can_access_secret_edges_for_step_references() -> Non
         environment="prod",
     )
     lookup = _org_reference_lookup()
-    lookup.workflow_step_secret_reference_names.return_value = [
-        "REPO_TOKEN",
-        "ORG_TOKEN",
-        "ENV_TOKEN",
+    lookup.workflow_step_secret_references.return_value = [
+        ("REPO_TOKEN", None),
+        ("ORG_TOKEN", "prod"),
+        ("ENV_TOKEN", "stage"),
+        ("AMBIGUOUS_TOKEN", "${{ inputs.environment }}"),
     ]
-    lookup.repo_secret.side_effect = lambda name, _repo_id: (
-        (name,) if name == "REPO_TOKEN" else None
-    )
-    lookup.org_secret.side_effect = lambda name, _org_login: (
-        (name,) if name == "ORG_TOKEN" else None
-    )
-    lookup.environment_secret_for_environment.side_effect = (
-        lambda name, _repo_id, _environment: (name,) if name == "ENV_TOKEN" else None
+    candidates = {
+        ("REPO_TOKEN", None): (
+            WorkflowReferenceCandidate("repository", "REPO_TOKEN_ID", None),
+            WorkflowReferenceCandidate("organization", "SHADOWED_ORG_ID", None),
+        ),
+        ("ORG_TOKEN", "prod"): (
+            WorkflowReferenceCandidate("organization", "ORG_TOKEN_ID", None),
+        ),
+        ("ENV_TOKEN", "stage"): (
+            WorkflowReferenceCandidate("repository", "SHADOWED_REPO_ID", None),
+            WorkflowReferenceCandidate("environment", "ENV_TOKEN_ID", "stage"),
+        ),
+        ("AMBIGUOUS_TOKEN", None): (
+            WorkflowReferenceCandidate("environment", "POSSIBLE_ENV_ID", "stage"),
+            WorkflowReferenceCandidate("repository", "POSSIBLE_REPO_ID", None),
+        ),
+    }
+    lookup.workflow_reference_candidates.side_effect = (
+        lambda _kind, name, _repo, environment, **_: candidates[name, environment]
     )
     job._lookup = lookup
 
@@ -465,43 +478,36 @@ def test_workflow_job_emits_can_access_secret_edges_for_step_references() -> Non
         ek.CAN_ACCESS_SECRET,
         ek.CAN_ACCESS_SECRET,
     ]
-    assert [edge.end.kind for edge in edges] == [
-        nk.REPO_SECRET,
-        nk.ORG_SECRET,
-        nk.ENVIRONMENT_SECRET,
+    assert [edge.end.value for edge in edges] == [
+        "REPO_TOKEN_ID",
+        "ORG_TOKEN_ID",
+        "ENV_TOKEN_ID",
     ]
+    assert all(edge.end.match_by == "id" for edge in edges)
     assert all(edge.properties.traversable is True for edge in edges)
     assert all(edge.properties.composed is True for edge in edges)
-    assert "GH_Contains" in edges[0].properties.query_composition
-    assert "GH_UsesSecret" in edges[0].properties.query_composition
+    for edge in edges:
+        assert edge.properties.query_composition == (
+            "MATCH p=(:GH_WorkflowJob {node_id:'JOB_1'})"
+            "-[:GH_Contains]->(:GH_WorkflowStep)"
+            f"-[:GH_UsesSecret]->(:GH_Secret {{node_id:'{edge.end.value}'}}) RETURN p"
+        )
 
 
-def test_workflow_job_can_access_secret_query_escapes_environment_matcher_values() -> None:
+def test_workflow_job_can_access_secret_query_escapes_node_ids() -> None:
     job = WorkflowJob(
-        node_id="JOB_1",
+        node_id=r"JOB\1's",
         name="build",
         job_key="build",
         workflow_node_id="WORKFLOW_1",
         repository_name="repo",
         repository_node_id="REPO_1",
         org_login="github",
-        environment=r"prod\east's",
     )
-    lookup = _org_reference_lookup()
-    lookup.workflow_step_secret_reference_names.return_value = ["ENV_TOKEN"]
-    lookup.org_secret.return_value = None
-    lookup.environment_secret_for_environment.return_value = ("ENV_TOKEN",)
-    job._lookup = lookup
-
-    edge = next(job._can_access_secret_edges)
-
-    assert edge.end.kind == nk.ENVIRONMENT_SECRET
-    assert edge.properties.query_composition == (
-        "MATCH p=(:GH_WorkflowJob {node_id:'JOB_1'})"
+    assert job._can_access_secret_query(r"SECRET\1's", through_step=True) == (
+        r"MATCH p=(:GH_WorkflowJob {node_id:'JOB\\1\'s'})"
         "-[:GH_Contains]->(:GH_WorkflowStep)"
-        "-[:GH_UsesSecret]->(:GH_EnvironmentSecret "
-        "{name:'ENV_TOKEN', deployment_environment_name:'prod\\\\east\\'s', "
-        "repository_id:'REPO_1'}) RETURN p"
+        r"-[:GH_UsesSecret]->(:GH_Secret {node_id:'SECRET\\1\'s'}) RETURN p"
     )
 
 
@@ -644,21 +650,17 @@ def test_workflow_job_can_access_secret_edges_deduplicate_step_references() -> N
         org_login="github",
     )
     lookup = _org_reference_lookup()
-    lookup.workflow_step_secret_reference_names.return_value = [
-        "DEPLOY_TOKEN",
-        "deploy_token",
+    lookup.workflow_step_secret_references.return_value = [
+        ("DEPLOY_TOKEN", None),
+        ("deploy_token", None),
     ]
-    lookup.org_secret.return_value = ("DEPLOY_TOKEN",)
     job._lookup = lookup
 
     edges = list(job._can_access_secret_edges)
 
     assert len(edges) == 1
-    assert edges[0].end.kind == nk.ORG_SECRET
-    assert _matcher_values(edges[0]) == {
-        "name": "DEPLOY_TOKEN",
-        "environmentid": ORG_NODE_ID,
-    }
+    assert edges[0].end.match_by == "id"
+    assert edges[0].end.value == f"GH_OrgSecret_{ORG_NODE_ID}_DEPLOY_TOKEN"
 
 
 def test_workflow_job_job_level_secret_reference_alone_does_not_emit_can_access_secret() -> None:
@@ -675,7 +677,7 @@ def test_workflow_job_job_level_secret_reference_alone_does_not_emit_can_access_
         ],
     )
     lookup = _org_reference_lookup()
-    lookup.workflow_step_secret_reference_names.return_value = []
+    lookup.workflow_step_secret_references.return_value = []
     job._lookup = lookup
 
     assert list(job._can_access_secret_edges) == []
@@ -693,18 +695,17 @@ def test_workflow_job_job_env_secret_reference_emits_can_access_secret() -> None
         secret_references=[{"name": "DEPLOY_TOKEN", "context": "env:DEPLOY_TOKEN"}],
     )
     lookup = _org_reference_lookup()
-    lookup.workflow_step_secret_reference_names.return_value = []
-    lookup.org_secret.return_value = ("DEPLOY_TOKEN",)
+    lookup.workflow_step_secret_references.return_value = []
     job._lookup = lookup
 
     edges = list(job._can_access_secret_edges)
 
     assert len(edges) == 1
-    assert edges[0].end.kind == nk.ORG_SECRET
+    assert edges[0].end.match_by == "id"
+    assert edges[0].end.value == next(job._uses_secret_edges).end.value
     assert edges[0].properties.query_composition == (
         "MATCH p=(:GH_WorkflowJob {node_id:'JOB_1'})"
-        "-[:GH_UsesSecret]->(:GH_OrgSecret "
-        "{name:'DEPLOY_TOKEN', environmentid:'MDEyOk9yZ2FuaXphdGlvbjE='}) RETURN p"
+        f"-[:GH_UsesSecret]->(:GH_Secret {{node_id:'{edges[0].end.value}'}}) RETURN p"
     )
 
 
@@ -750,11 +751,16 @@ def _org_reference_lookup() -> MagicMock:
     lookup.org_id_for_login.return_value = ORG_NODE_ID
     lookup.repository_workflow_permissions.return_value = None
     lookup.environment.return_value = None
-    lookup.workflow_step_secret_reference_names.return_value = []
-    lookup.repo_secret.return_value = None
-    lookup.org_secret.return_value = ("DEPLOY_TOKEN",)
-    lookup.repo_variable.return_value = None
-    lookup.org_variable.return_value = ("DEPLOY_ENV",)
+    lookup.workflow_step_secret_references.return_value = []
+    lookup.workflow_reference_candidates.side_effect = lambda kind, *_args, **_kwargs: (
+        WorkflowReferenceCandidate(
+            "organization",
+            f"GH_OrgSecret_{ORG_NODE_ID}_DEPLOY_TOKEN"
+            if kind == "secret"
+            else f"GH_OrgVariable_{ORG_NODE_ID}_DEPLOY_ENV",
+            None,
+        ),
+    )
     return lookup
 
 
@@ -776,21 +782,13 @@ def test_workflow_job_org_reference_edges_preserve_org_node_id_case() -> None:
     )
     job._lookup = _org_reference_lookup()
 
-    secret_edge = next(
-        edge for edge in job._uses_secret_edges if edge.end.kind == nk.ORG_SECRET
-    )
-    variable_edge = next(
-        edge for edge in job._uses_variable_edges if edge.end.kind == nk.ORG_VARIABLE
-    )
+    secret_edge = next(job._uses_secret_edges)
+    variable_edge = next(job._uses_variable_edges)
 
-    assert _matcher_values(secret_edge) == {
-        "name": "DEPLOY_TOKEN",
-        "environmentid": ORG_NODE_ID,
-    }
-    assert _matcher_values(variable_edge) == {
-        "name": "DEPLOY_ENV",
-        "environmentid": ORG_NODE_ID,
-    }
+    assert secret_edge.end.match_by == "id"
+    assert secret_edge.end.value == f"GH_OrgSecret_{ORG_NODE_ID}_DEPLOY_TOKEN"
+    assert variable_edge.end.match_by == "id"
+    assert variable_edge.end.value == f"GH_OrgVariable_{ORG_NODE_ID}_DEPLOY_ENV"
 
 
 def test_workflow_step_org_reference_edges_preserve_org_node_id_case() -> None:
@@ -809,18 +807,10 @@ def test_workflow_step_org_reference_edges_preserve_org_node_id_case() -> None:
     )
     step._lookup = _org_reference_lookup()
 
-    secret_edge = next(
-        edge for edge in step._uses_secret_edges if edge.end.kind == nk.ORG_SECRET
-    )
-    variable_edge = next(
-        edge for edge in step._uses_variable_edges if edge.end.kind == nk.ORG_VARIABLE
-    )
+    secret_edge = next(step._uses_secret_edges)
+    variable_edge = next(step._uses_variable_edges)
 
-    assert _matcher_values(secret_edge) == {
-        "name": "DEPLOY_TOKEN",
-        "environmentid": ORG_NODE_ID,
-    }
-    assert _matcher_values(variable_edge) == {
-        "name": "DEPLOY_ENV",
-        "environmentid": ORG_NODE_ID,
-    }
+    assert secret_edge.end.match_by == "id"
+    assert secret_edge.end.value == f"GH_OrgSecret_{ORG_NODE_ID}_DEPLOY_TOKEN"
+    assert variable_edge.end.match_by == "id"
+    assert variable_edge.end.value == f"GH_OrgVariable_{ORG_NODE_ID}_DEPLOY_ENV"

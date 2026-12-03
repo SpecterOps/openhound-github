@@ -4,10 +4,17 @@ import json
 from pathlib import Path
 
 import duckdb
+import pytest
 from openhound.core.progress import Progress
 
-from openhound_github.main import preproc
+from openhound_github.main import convert, preproc
 from openhound_github.lookup import GithubLookup
+from openhound_github.models.workflow_job import WorkflowJob
+from openhound_github.models.workflow_reference import (
+    WorkflowReference,
+    resolved_reference_node_ids,
+)
+from openhound_github.workflow_reference_scope import WorkflowReferenceKind
 
 
 def _write_resource_rows(
@@ -19,6 +26,156 @@ def _write_resource_rows(
         for row in rows:
             f.write(json.dumps(row))
             f.write("\n")
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_convert_rejects_incomplete_workflow_reference_lookup(
+    tmp_path: Path, partial: bool
+) -> None:
+    lookup_file = tmp_path / "lookup.duckdb"
+    with duckdb.connect(str(lookup_file)) as con:
+        con.execute("CREATE SCHEMA github")
+        con.execute("CREATE TABLE github.workflow_steps (job_environment VARCHAR)")
+        if partial:
+            con.execute("CREATE TABLE github.workflow_reference_targets (node_id VARCHAR)")
+
+    output = tmp_path / "graph"
+    with pytest.raises(ValueError, match="Rerun openhound preproc github"):
+        convert(tmp_path, output, progress=Progress.log, lookup_file=lookup_file)
+    assert not output.exists()
+
+
+def test_preproc_indexes_workflow_reference_scope(tmp_path: Path) -> None:
+    _write_resource_rows(
+        tmp_path, "organizations", [{"node_id": "O1", "login": "acme"}]
+    )
+    _write_resource_rows(
+        tmp_path,
+        "repositories",
+        [
+            {"node_id": repo, "org_login": "acme", "visibility": visibility}
+            for repo, visibility in (("R1", "internal"), ("R2", "public"))
+        ],
+    )
+    kinds: tuple[WorkflowReferenceKind, ...] = ("secret", "variable")
+    for kind in kinds:
+        _write_resource_rows(
+            tmp_path,
+            f"repository_{kind}s",
+            [{"name": "TOKEN", "repository_node_id": "R1"}],
+        )
+        _write_resource_rows(
+            tmp_path,
+            f"environment_{kind}s",
+            [
+                {
+                    "name": "TOKEN",
+                    "repository_node_id": "R1",
+                    "environment_node_id": env_id,
+                    "environment_name": env,
+                }
+                for env_id, env in (("E1", "Prod"), ("E2", "Stage"))
+            ],
+        )
+        _write_resource_rows(
+            tmp_path,
+            f"organization_{kind}s",
+            [
+                {"name": name, "org_login": "acme", "visibility": visibility}
+                for name, visibility in (
+                    ("TOKEN", "selected"),
+                    ("PRIVATE", "private"),
+                    ("GLOBAL", "all"),
+                )
+            ],
+        )
+        _write_resource_rows(
+            tmp_path,
+            f"selected_organization_{kind}s",
+            [
+                {"name": "TOKEN", "org_login": org, "repository_node_id": repo}
+                for org, repo in (("acme", "R1"), ("other", "R2"))
+            ],
+        )
+
+    lookup_file = tmp_path / "lookup.duckdb"
+    preproc(tmp_path, lookup_file, progress=Progress.log)
+
+    with duckdb.connect(str(lookup_file)) as con:
+        lookup = GithubLookup(con)
+        lookup.require_workflow_reference_scope()
+        for kind in kinds:
+            suffix = kind.title()
+            candidates = lookup.workflow_reference_candidates(
+                kind, "token", "R1", "prod"
+            )
+            assert {(target.scope, target.node_id) for target in candidates} == {
+                ("repository", f"GH_{suffix}_R1_TOKEN"),
+                ("environment", f"GH_Environment{suffix}_E1_TOKEN"),
+                ("organization", f"GH_Org{suffix}_O1_TOKEN"),
+            }
+            assert {
+                target.scope
+                for target in lookup.workflow_reference_candidates(kind, "TOKEN", "R1")
+            } == {"repository", "organization"}
+            assert lookup.workflow_reference_candidates(kind, "TOKEN", "R2") == ()
+            assert lookup.workflow_reference_candidates(kind, "PRIVATE", "R2") == ()
+            assert (
+                lookup.workflow_reference_candidates(kind, "PRIVATE", "R1")[0].node_id
+                == f"GH_Org{suffix}_O1_PRIVATE"
+            )
+            assert (
+                lookup.workflow_reference_candidates(kind, "GLOBAL", "R2")[0].node_id
+                == f"GH_Org{suffix}_O1_GLOBAL"
+            )
+
+            for repo, environment, name, expected in (
+                ("R1", "prod", "TOKEN", [f"GH_Environment{suffix}_E1_TOKEN"]),
+                ("R1", "STAGE", "TOKEN", [f"GH_Environment{suffix}_E2_TOKEN"]),
+                ("R1", "missing", "TOKEN", [f"GH_{suffix}_R1_TOKEN"]),
+                ("R1", None, "TOKEN", [f"GH_{suffix}_R1_TOKEN"]),
+                ("R1", "${{ inputs.environment }}", "TOKEN", []),
+                (
+                    "R1",
+                    "${{ inputs.environment }}",
+                    "GLOBAL",
+                    [f"GH_Org{suffix}_O1_GLOBAL"],
+                ),
+                ("R2", None, "GLOBAL", [f"GH_Org{suffix}_O1_GLOBAL"]),
+                ("R2", None, "TOKEN", []),
+            ):
+                refs = [
+                    WorkflowReference(name=name),
+                    WorkflowReference(name=name.lower()),
+                ]
+                assert (
+                    list(
+                        resolved_reference_node_ids(
+                            lookup,
+                            refs,
+                            kind=kind,
+                            repository_node_id=repo,
+                            environment=environment,
+                        )
+                    )
+                    == expected
+                )
+
+        job = WorkflowJob(
+            node_id="J1",
+            name="deploy",
+            job_key="deploy",
+            workflow_node_id="W1",
+            repository_name="repo",
+            repository_node_id="R1",
+            org_login="acme",
+            environment="${{ vars.token }}",
+            variable_references=[{"name": "TOKEN", "context": "env:INPUT"}],
+        )
+        job._lookup = lookup
+        assert [
+            (edge.end.match_by, edge.end.value) for edge in job._uses_variable_edges
+        ] == [("id", "GH_Variable_R1_TOKEN")]
 
 
 def test_preproc_rebuilds_lookup_before_optional_table_becomes_populated(
