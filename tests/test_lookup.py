@@ -328,23 +328,27 @@ def test_user_node_id_for_login_falls_back_to_enterprise_user_for_org() -> None:
     assert lookup.user_node_id_for_login("other", "alice") is None
 
 
-def test_workflow_step_secret_reference_names_deduplicates_across_steps() -> None:
+def test_workflow_step_secret_references_deduplicate_by_name_and_environment() -> None:
     connection = duckdb.connect(":memory:")
     connection.execute("CREATE SCHEMA github_test")
     connection.execute(
         "CREATE TABLE github_test.workflow_steps "
-        "(job_node_id VARCHAR, secret_references JSON)"
+        "(job_node_id VARCHAR, secret_references JSON, job_environment VARCHAR)"
     )
-    connection.execute(
-        "INSERT INTO github_test.workflow_steps VALUES "
-        "('JOB_1', '[{\"name\":\"DEPLOY_TOKEN\",\"context\":\"run\"}]'), "
-        "('JOB_1', '[{\"name\":\"deploy_token\",\"context\":\"env\"}, {\"name\":\"API_KEY\",\"context\":\"with\"}]'), "
-        "('JOB_2', '[{\"name\":\"OTHER_TOKEN\",\"context\":\"run\"}]')"
+    connection.executemany(
+        "INSERT INTO github_test.workflow_steps VALUES (?, ?, ?)",
+        [
+            ("JOB_1", '[{"name":"DEPLOY_TOKEN"}]', "prod"),
+            ("JOB_1", '[{"name":"deploy_token"}, {"name":"API_KEY"}]', "prod"),
+            ("JOB_1", '[{"name":"DEPLOY_TOKEN"}]', None),
+            ("JOB_2", '[{"name":"OTHER_TOKEN"}]', "prod"),
+        ],
     )
 
     lookup = GithubLookup(connection, schema="github_test")
 
-    assert lookup.workflow_step_secret_reference_names("JOB_1") == [
-        "DEPLOY_TOKEN",
-        "API_KEY",
-    ]
+    assert lookup.workflow_step_secret_references("JOB_1") == (
+        ("DEPLOY_TOKEN", "prod"),
+        ("API_KEY", "prod"),
+        ("DEPLOY_TOKEN", None),
+    )

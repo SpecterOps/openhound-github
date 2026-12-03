@@ -712,31 +712,24 @@ class GithubLookup(LookupManager):
         ]
 
     @lru_cache
-    def workflow_step_secret_reference_names(self, job_node_id: str) -> list[str]:
-        """Return unique secret names statically referenced by steps in a job."""
-        names: list[str] = []
-        seen: set[str] = set()
-        for (raw_references,) in self._find_all_objects(
+    def workflow_step_secret_references(
+        self, job_node_id: str
+    ) -> tuple[tuple[str, str | None], ...]:
+        """Return each referenced secret name with its step's environment."""
+        references = {}
+        for raw_references, environment in self._find_all_objects(
             f"""
-            SELECT secret_references
+            SELECT secret_references, job_environment
             FROM {self.schema}.workflow_steps
             WHERE job_node_id = ?
             """,
             [job_node_id],
         ):
             for reference in self._json_list(raw_references):
-                if not isinstance(reference, dict):
-                    continue
-                name = reference.get("name")
-                if name is None:
-                    continue
-                name = str(name)
-                key = name.casefold()
-                if key in seen:
-                    continue
-                seen.add(key)
-                names.append(name)
-        return names
+                if isinstance(reference, dict) and reference.get("name") is not None:
+                    name = str(reference["name"])
+                    references.setdefault((name.casefold(), environment), (name, environment))
+        return tuple(references.values())
 
     @lru_cache
     def enterprise_idp_for_scope(
@@ -1638,6 +1631,22 @@ class GithubLookup(LookupManager):
             """,
             [repo_node_id],
         )
+
+    def require_workflow_reference_scope(self) -> None:
+        """Reject old or incomplete lookup files before graph conversion starts."""
+        try:
+            self.client.execute(f"""
+                SELECT step.job_environment
+                FROM {self.schema}.workflow_steps AS step
+                CROSS JOIN {self.schema}.workflow_reference_targets
+                CROSS JOIN {self.schema}.workflow_reference_grants
+                LIMIT 0
+            """)
+        except (duckdb.CatalogException, duckdb.BinderException) as error:
+            raise ValueError(
+                "The GitHub lookup is missing workflow reference data. "
+                "Rerun openhound preproc github with the collected input and lookup file."
+            ) from error
 
     @lru_cache
     def workflow_reference_candidates(

@@ -498,6 +498,8 @@ def ensure_optional_input_tables(
             ADD COLUMN IF NOT EXISTS job_node_id VARCHAR;
         ALTER TABLE {schema}.workflow_steps
             ADD COLUMN IF NOT EXISTS secret_references JSON;
+        ALTER TABLE {schema}.workflow_steps
+            ADD COLUMN IF NOT EXISTS job_environment VARCHAR;
     """)
 
 

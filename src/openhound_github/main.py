@@ -41,6 +41,7 @@ def convert(ctx: CollectContext) -> Tuple[DltSource, dict]:
     Returns:
         Tuple[DltSource, dict]: A tuple containing the DLT source and a dictionary for extra shared properties
     """
+    ctx.lookup.require_workflow_reference_scope()
     from openhound_github.source import source
 
     return source(), {}

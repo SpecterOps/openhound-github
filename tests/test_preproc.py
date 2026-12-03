@@ -4,9 +4,10 @@ import json
 from pathlib import Path
 
 import duckdb
+import pytest
 from openhound.core.progress import Progress
 
-from openhound_github.main import preproc
+from openhound_github.main import convert, preproc
 from openhound_github.lookup import GithubLookup
 from openhound_github.models.workflow_job import WorkflowJob
 from openhound_github.models.workflow_reference import (
@@ -25,6 +26,23 @@ def _write_resource_rows(
         for row in rows:
             f.write(json.dumps(row))
             f.write("\n")
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_convert_rejects_incomplete_workflow_reference_lookup(
+    tmp_path: Path, partial: bool
+) -> None:
+    lookup_file = tmp_path / "lookup.duckdb"
+    with duckdb.connect(str(lookup_file)) as con:
+        con.execute("CREATE SCHEMA github")
+        con.execute("CREATE TABLE github.workflow_steps (job_environment VARCHAR)")
+        if partial:
+            con.execute("CREATE TABLE github.workflow_reference_targets (node_id VARCHAR)")
+
+    output = tmp_path / "graph"
+    with pytest.raises(ValueError, match="Rerun openhound preproc github"):
+        convert(tmp_path, output, progress=Progress.log, lookup_file=lookup_file)
+    assert not output.exists()
 
 
 def test_preproc_indexes_workflow_reference_scope(tmp_path: Path) -> None:
@@ -85,6 +103,7 @@ def test_preproc_indexes_workflow_reference_scope(tmp_path: Path) -> None:
 
     with duckdb.connect(str(lookup_file)) as con:
         lookup = GithubLookup(con)
+        lookup.require_workflow_reference_scope()
         for kind in kinds:
             suffix = kind.title()
             candidates = lookup.workflow_reference_candidates(
