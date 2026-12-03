@@ -60,9 +60,7 @@ graph LR
     n0 -.->|GH_CanCreateRepositories| n3
     n0 -.->|GH_CreateTeam| n3
     n0 -.->|GH_InviteMember| n3
-    n0 -.->|GH_ResolveSecretScanningAlerts| n3
     n0 -.->|GH_TransferRepository| n3
-    n0 -.->|GH_ViewSecretScanningAlerts| n3
     n0 -->|GH_CanReadSecret| n4
     n4 -->|GH_ScopedTo| n2
     n0 -->|GH_CanReadSecretScanningAlert| n5

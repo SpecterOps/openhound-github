@@ -473,7 +473,7 @@
           "title": "Inbound Traversable GH Relationships",
           "position": 2,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = ()-[:GH_Owns|GH_AdminTo|GH_CanCreateBranch|GH_CanCreateEnvironment|GH_CanPwnRequest|GH_CanEditProtection]->(selected:GH_Repository {objectid: '%s'})\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (source)-[access:GH_Owns|GH_AdminTo|GH_CanCreateBranch|GH_CanCreateEnvironment|GH_CanPwnRequest|GH_CanEditProtection]->(target)-[:GH_ScopedTo*0..1]->(selected:GH_Repository {objectid: '%s'})\\nWHERE length(p) = 1 OR (source:GH_AppInstallation AND type(access) = 'GH_CanEditProtection' AND target:GH_Scope AND target.scope_type = 'repository' AND target.scope = 'all')\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "outbound_traversable_relationships": {
@@ -706,7 +706,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_OrgRole {objectid: '%s'})-[:GH_CanManageApp|GH_HasBaseRole|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecret|GH_CanReadSecretScanningAlert|GH_CanCreateRepositoryWithRunnerAccess|GH_CanAssumeIdentity|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_OrgRole {objectid: '%s'})-[:GH_CanManageApp|GH_HasBaseRole|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecret|GH_CanReadSecretScanningAlert|GH_CanReadVariable|GH_CanCreateRepositoryWithRunnerAccess|GH_CanAssumeIdentity|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "effective_members": {
@@ -817,7 +817,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_RepoRole {objectid: '%s'})-[:GH_HasBaseRole|GH_AdminTo|GH_CanCreateBranch|GH_CanCreateEnvironment|GH_CanPwnRequest|GH_CanWriteBranch|GH_CanEditProtection|GH_CanDeployToEnvironment|GH_CanEditEnvironment|GH_CanReadSecretScanningAlert]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_RepoRole {objectid: '%s'})-[:GH_HasBaseRole|GH_AdminTo|GH_CanCreateBranch|GH_CanCreateEnvironment|GH_CanPwnRequest|GH_CanWriteBranch|GH_CanEditProtection|GH_CanDeployToEnvironment|GH_CanEditEnvironment|GH_CanReadSecretScanningAlert|GH_CanReadVariable]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "effective_members": {
@@ -1258,7 +1258,7 @@
           "title": "Inbound Traversable GH Relationships",
           "position": 2,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = ()-[:GH_HasVariable|GH_ScopedTo*1..2]->(selected:GH_Variable {objectid: '%s'})\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = ()-[:GH_HasVariable|GH_ScopedTo|GH_CanReadVariable*1..2]->(selected:GH_Variable {objectid: '%s'})\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "outbound_traversable_relationships": {
@@ -1808,7 +1808,7 @@
           "title": "Inbound Traversable GH Relationships",
           "position": 2,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (source)-[:GH_HasSecret|GH_HasVariable|GH_CanReadSecret|GH_CanCreateBranch]->(selected:GH_Scope {objectid: '%s'})\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (source)-[:GH_HasSecret|GH_HasVariable|GH_CanReadSecret|GH_CanReadVariable|GH_CanCreateBranch|GH_CanEditProtection]->(selected:GH_Scope {objectid: '%s'})\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct inbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "outbound_traversable_relationships": {
@@ -1860,7 +1860,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_AppInstallation {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_AppInstallation {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanReadVariable|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "parent_app": {
@@ -1912,7 +1912,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_ClassicPersonalAccessToken {objectid: '%s'})-[:GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_ClassicPersonalAccessToken {objectid: '%s'})-[:GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanReadVariable|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "owner": {
@@ -1957,7 +1957,7 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_PersonalAccessToken {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_PersonalAccessToken {objectid: '%s'})-[:GH_CanCreateBranch|GH_WriteOrganizationCustomOrgRole|GH_CanReadSecretScanningAlert|GH_CanReadVariable|GH_CanEditProtection]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "owner": {
@@ -2293,238 +2293,8 @@
       "is_traversable": false
     },
     {
-      "name": "GH_ViewSecretScanningAlerts",
-      "description": "[Repository] Role can view secret scanning alerts",
-      "is_traversable": false
-    },
-    {
       "name": "GH_RunOrgMigration",
       "description": "[Repository] Repo role can run organization migrations",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageSecurityProducts",
-      "description": "Repo role can manage security products",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageRepoSecurityProducts",
-      "description": "Repo role can manage repo-level security products",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_JumpMergeQueue",
-      "description": "Repo role can jump the merge queue",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_CreateSoloMergeQueueEntry",
-      "description": "Repo role can create solo merge queue entries",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_EditRepoCustomPropertiesValues",
-      "description": "[Repository] Repo role can edit custom property values on the repository",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_AddLabel",
-      "description": "[Repository] Repo role can add labels to issues and pull requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_RemoveLabel",
-      "description": "[Repository] Repo role can remove labels from issues and pull requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_CloseIssue",
-      "description": "[Repository] Repo role can close issues",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ReopenIssue",
-      "description": "[Repository] Repo role can reopen closed issues",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ClosePullRequest",
-      "description": "[Repository] Repo role can close pull requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ReopenPullRequest",
-      "description": "[Repository] Repo role can reopen closed pull requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_AddAssignee",
-      "description": "[Repository] Repo role can assign users to issues and pull requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_DeleteIssue",
-      "description": "[Repository] Repo role can delete issues",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_RemoveAssignee",
-      "description": "[Repository] Repo role can remove assignees from issues and pull requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_RequestPrReview",
-      "description": "[Repository] Repo role can request pull request reviews",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_MarkAsDuplicate",
-      "description": "[Repository] Repo role can mark issues or pull requests as duplicates",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_SetMilestone",
-      "description": "[Repository] Repo role can set milestones on issues and pull requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_SetIssueType",
-      "description": "[Repository] Repo role can set issue types",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageTopics",
-      "description": "[Repository] Repo role can manage repository topics",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageSettingsWiki",
-      "description": "[Repository] Repo role can manage wiki settings",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageSettingsProjects",
-      "description": "[Repository] Repo role can manage project settings",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageSettingsMergeTypes",
-      "description": "[Repository] Repo role can manage allowed merge types",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageSettingsPages",
-      "description": "[Repository] Repo role can manage GitHub Pages settings",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_EditRepoMetadata",
-      "description": "[Repository] Repo role can edit repository metadata",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_SetInteractionLimits",
-      "description": "[Repository] Repo role can set interaction limits on the repository",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_SetSocialPreview",
-      "description": "[Repository] Repo role can set the repository social preview image",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_EditRepoAnnouncementBanners",
-      "description": "[Repository] Repo role can edit repository announcement banners",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ReadCodeScanning",
-      "description": "[Repository] Repo role can read code scanning results",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_WriteCodeScanning",
-      "description": "[Repository] Repo role can upload code scanning results",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ViewDependabotAlerts",
-      "description": "[Repository] Repo role can view Dependabot alerts",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ResolveDependabotAlerts",
-      "description": "[Repository] Repo role can resolve Dependabot alerts",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_DeleteDiscussion",
-      "description": "[Repository] Repo role can delete discussions",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ToggleDiscussionAnswer",
-      "description": "[Repository] Repo role can toggle discussion answers",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ToggleDiscussionCommentMinimize",
-      "description": "[Repository] Repo role can minimize discussion comments",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_EditDiscussionCategory",
-      "description": "[Repository] Repo role can edit discussion categories",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_CreateDiscussionCategory",
-      "description": "[Repository] Repo role can create discussion categories",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ConvertIssuesToDiscussions",
-      "description": "[Repository] Repo role can convert issues to discussions",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_CloseDiscussion",
-      "description": "[Repository] Repo role can close discussions",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ReopenDiscussion",
-      "description": "[Repository] Repo role can reopen discussions",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_EditCategoryOnDiscussion",
-      "description": "[Repository] Repo role can change the category of a discussion",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ManageDiscussionBadges",
-      "description": "[Repository] Repo role can manage discussion badges",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_EditDiscussionComment",
-      "description": "[Repository] Repo role can edit discussion comments",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_DeleteDiscussionComment",
-      "description": "[Repository] Repo role can delete discussion comments",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_CreateTag",
-      "description": "[Repository] Repo role can create tags and releases",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_DeleteTag",
-      "description": "[Repository] Repo role can delete tags and releases",
       "is_traversable": false
     },
     {
@@ -2553,66 +2323,6 @@
       "is_traversable": false
     },
     {
-      "name": "GH_ManageOrganizationWebhooks",
-      "description": "[Organization] Org role can manage organization webhooks",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_OrgBypassCodeScanningDismissalRequests",
-      "description": "[Organization] Org role can bypass code scanning dismissal requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_OrgBypassSecretScanningClosureRequests",
-      "description": "[Organization] Org role can bypass secret scanning closure requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_OrgReviewAndManageSecretScanningBypassRequests",
-      "description": "[Organization] Org role can review and manage secret scanning bypass requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_OrgReviewAndManageSecretScanningClosureRequests",
-      "description": "[Organization] Org role can review and manage secret scanning closure requests",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ReadOrganizationActionsUsageMetrics",
-      "description": "[Organization] Org role can read Actions usage metrics",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ReadOrganizationCustomOrgRole",
-      "description": "[Organization] Org role can read custom org role definitions",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ReadOrganizationCustomRepoRole",
-      "description": "[Organization] Org role can read custom repo role definitions",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_ResolveSecretScanningAlerts",
-      "description": "[Organization] Org role can resolve secret scanning alerts",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_WriteOrganizationActionsSecrets",
-      "description": "[Organization] Org role can write Actions secrets",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_WriteOrganizationActionsVariables",
-      "description": "[Organization] Org role can write Actions variables",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_WriteOrganizationActionsSettings",
-      "description": "[Organization] Org role can write Actions settings",
-      "is_traversable": false
-    },
-    {
       "name": "GH_WriteOrganizationCustomOrgRole",
       "description": "Role permissions, App installation grants, or PAT grants intersected with owner authority allow creating, updating, or deleting custom organization role definitions in the target organization",
       "is_traversable": true,
@@ -2625,16 +2335,6 @@
           }
         }
       }
-    },
-    {
-      "name": "GH_WriteOrganizationCustomRepoRole",
-      "description": "[Organization] Org role can write custom repo role definitions",
-      "is_traversable": false
-    },
-    {
-      "name": "GH_WriteOrganizationNetworkConfigurations",
-      "description": "[Organization] Org role can write network configurations",
-      "is_traversable": false
     },
     {
       "name": "GH_BypassPullRequestAllowances",
@@ -2662,7 +2362,7 @@
           "title": "Composition",
           "position": 2,
           "markdown": {
-            "content": "{{- $sourceKind := \"\" -}}\n{{- range .Source.Kinds -}}\n  {{- if eq .Name \"GH_RepoRole\" \"GH_OrgRole\" \"GH_AppInstallation\" \"GH_PersonalAccessToken\" \"GH_ClassicPersonalAccessToken\" -}}\n    {{- $sourceKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $targetKind := \"\" -}}\n{{- range .Target.Kinds -}}\n  {{- if eq .Name \"GH_Repository\" \"GH_Branch\" -}}\n    {{- $targetKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $branch := eq $targetKind \"GH_Branch\" -}}\n{{- $sourceID := .Source.Properties.node_id | default \"\" | trim -}}\n{{- $targetID := .Target.Properties.node_id | default \"\" | trim -}}\n{{- $repositoryID := $targetID -}}\n{{- if $branch -}}\n  {{- $repositoryID = .Target.Properties.repository_id | default \"\" | trim -}}\n{{- end -}}\n{{- $selection := .Source.Properties.repository_selection | default \"\" -}}\n{{- $validSelection := true -}}\n{{- if eq $sourceKind \"GH_AppInstallation\" -}}\n  {{- $validSelection = eq $selection \"all\" \"selected\" -}}\n{{- else if eq $sourceKind \"GH_PersonalAccessToken\" -}}\n  {{- $validSelection = eq $selection \"all\" \"selected\" \"subset\" -}}\n{{- end -}}\n{{- if and (ne $sourceKind \"\") (ne $targetKind \"\") (ne $sourceID \"\") (ne $targetID \"\") (ne $repositoryID \"\") $validSelection (not (and $branch (eq $sourceKind \"GH_OrgRole\"))) -}}\n  {{- $sourceID = $sourceID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $targetID = $targetID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $repositoryID = $repositoryID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $source := printf \"(source:%s {node_id: '%s'})\" $sourceKind $sourceID -}}\n  {{- $repository := printf \"(repository:GH_Repository {node_id: '%s'})\" $repositoryID -}}\n  {{- $access := \"-[:GH_CanAccess]->\" -}}\n  {{- if or (eq $selection \"all\") (eq $sourceKind \"GH_OrgRole\") -}}\n    {{- $access = \"-[:GH_CanAccess]->(:GH_Scope {scope_type: 'repository', scope: 'all'})-[:GH_ScopedTo]->\" -}}\n  {{- end -}}\n  {{- $query := printf \"MATCH grant=%s%s%s\\n\" $source $access $repository -}}\n  {{- $result := \"grant\" -}}\n  {{- if eq $sourceKind \"GH_RepoRole\" \"GH_OrgRole\" -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%sMATCH edit_roles=(source)-[:GH_HasBaseRole*0..]->(editor:GH_RepoRole)\\nMATCH edit_scope=(editor)-[:GH_CanAccess]->(repository)\\nWHERE 'edit_repo_protections' IN editor.permissions_repository\\nMATCH write_roles=(source)-[:GH_HasBaseRole*0..]->(writer:GH_RepoRole)\\nMATCH write_scope=(writer)-[:GH_CanAccess]->(repository)\\nWHERE 'write_repo_contents' IN writer.permissions_repository\\n\" $query -}}\n      {{- $result = printf \"%s, edit_roles, edit_scope, write_roles, write_scope\" $result -}}\n    {{- else -}}\n      {{- $query = printf \"%sWHERE 'edit_repo_protections' IN source.permissions_repository\\n\" $query -}}\n    {{- end -}}\n  {{- else if eq $sourceKind \"GH_AppInstallation\" -}}\n    {{- $query = printf \"%sWHERE source.target_type = 'Organization' AND source.suspended_at IS NULL AND 'administration:write' IN source.permissions_repository\" $query -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%s AND 'contents:write' IN source.permissions_repository\" $query -}}\n    {{- end -}}\n    {{- $query = printf \"%s\\n\" $query -}}\n  {{- else -}}\n    {{- if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $query = printf \"MATCH grant=%s-[:GH_AuthorizedForOrganization]->(organization:GH_Organization)\\nMATCH %s\\nWHERE repository.environmentid = organization.node_id AND source.credential_state = 'active' AND ('repo' IN source.scopes OR ('public_repo' IN source.scopes AND (repository.private IS NULL OR repository.private = false) AND (repository.visibility = 'public' OR (repository.visibility IS NULL AND repository.private = false))))\" $source $repository -}}\n    {{- else -}}\n      {{- $query = printf \"%sWHERE source.token_expired = false AND 'administration:write' IN source.permissions_repository\" $query -}}\n      {{- if $branch -}}\n        {{- $query = printf \"%s AND 'contents:write' IN source.permissions_repository\" $query -}}\n      {{- end -}}\n    {{- end -}}\n    {{- $expiry := .Source.Properties.token_expires_at | default \"\" -}}\n    {{- if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $expiry = .Source.Properties.expires_at | default \"\" -}}\n    {{- end -}}\n    {{- if ne $expiry \"\" -}}\n      {{- $expiry = $expiry | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n      {{- $query = printf \"%s AND datetime() < datetime('%s')\" $query $expiry -}}\n    {{- end -}}\n    {{- $query = printf \"%s\\nMATCH ownership=(owner:GH_User)-[:GH_HasPersonalAccessToken]->(source)\\nMATCH edit_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(editor:GH_Role)\\nMATCH edit_scope=(editor)-[:GH_CanAccess|GH_ScopedTo*1..2]->(repository)\\nWHERE 'edit_repo_protections' IN editor.permissions_repository\\n\" $query -}}\n    {{- $result = printf \"%s, ownership, edit_roles, edit_scope\" $result -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%sMATCH write_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(writer:GH_Role)\\nMATCH write_scope=(writer)-[:GH_CanAccess|GH_ScopedTo*1..2]->(repository)\\nWHERE 'write_repo_contents' IN writer.permissions_repository\\n\" $query -}}\n      {{- $result = printf \"%s, write_roles, write_scope\" $result -}}\n    {{- end -}}\n  {{- end -}}\n  {{- if $branch -}}\n    {{- $query = printf \"%sMATCH protection=(repository)-[:GH_Contains]->(:GH_BranchProtectionRule)-[:GH_ProtectedBy]->(:GH_Branch {node_id: '%s'})\\n\" $query $targetID -}}\n    {{- $result = printf \"%s, protection\" $result -}}\n  {{- end -}}\n  {{- $query = printf \"%sRETURN %s\\nLIMIT 500\" $query $result -}}\n[View supporting access in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $query | b64enc | urlquery }})\n{{- else -}}\nSupporting access is unavailable for this relationship.\n{{- end -}}"
+            "content": "{{- $sourceKind := \"\" -}}\n{{- range .Source.Kinds -}}\n  {{- if eq .Name \"GH_RepoRole\" \"GH_OrgRole\" \"GH_AppInstallation\" \"GH_PersonalAccessToken\" \"GH_ClassicPersonalAccessToken\" -}}\n    {{- $sourceKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $targetKind := \"\" -}}\n{{- range .Target.Kinds -}}\n  {{- if eq .Name \"GH_Repository\" \"GH_Branch\" \"GH_Scope\" -}}\n    {{- $targetKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $branch := eq $targetKind \"GH_Branch\" -}}\n{{- $scope := eq $targetKind \"GH_Scope\" -}}\n{{- $sourceID := .Source.Properties.node_id | default \"\" | trim -}}\n{{- $targetID := .Target.Properties.node_id | default \"\" | trim -}}\n{{- $repositoryID := $targetID -}}\n{{- if $branch -}}\n  {{- $repositoryID = .Target.Properties.repository_id | default \"\" | trim -}}\n{{- end -}}\n{{- $selection := .Source.Properties.repository_selection | default \"\" -}}\n{{- $validSelection := true -}}\n{{- if eq $sourceKind \"GH_AppInstallation\" -}}\n  {{- $validSelection = eq $selection \"all\" \"selected\" -}}\n{{- else if eq $sourceKind \"GH_PersonalAccessToken\" -}}\n  {{- $validSelection = eq $selection \"all\" \"selected\" \"subset\" -}}\n{{- end -}}\n{{- $validScope := or (not $scope) (and (eq $sourceKind \"GH_AppInstallation\") (eq $selection \"all\") (eq (.Target.Properties.scope_type | default \"\") \"repository\") (eq (.Target.Properties.scope | default \"\") \"all\")) -}}\n{{- if and $validScope (ne $sourceKind \"\") (ne $targetKind \"\") (ne $sourceID \"\") (ne $targetID \"\") (ne $repositoryID \"\") $validSelection (not (and $branch (eq $sourceKind \"GH_OrgRole\"))) -}}\n  {{- $sourceID = $sourceID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $targetID = $targetID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $repositoryID = $repositoryID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n  {{- $source := printf \"(source:%s {node_id: '%s'})\" $sourceKind $sourceID -}}\n  {{- $repository := printf \"(repository:GH_Repository {node_id: '%s'})\" $repositoryID -}}\n  {{- $access := \"-[:GH_CanAccess]->\" -}}\n  {{- if or (eq $selection \"all\") (eq $sourceKind \"GH_OrgRole\") -}}\n    {{- $access = \"-[:GH_CanAccess]->(:GH_Scope {scope_type: 'repository', scope: 'all'})-[:GH_ScopedTo]->\" -}}\n  {{- end -}}\n  {{- $query := printf \"MATCH grant=%s%s%s\\n\" $source $access $repository -}}\n  {{- $result := \"grant\" -}}\n  {{- if $scope -}}\n    {{- $query = printf \"MATCH grant=%s-[:GH_CanAccess]->(scope:GH_Scope {node_id: '%s', scope_type: 'repository', scope: 'all'})\\n\" $source $targetID -}}\n  {{- end -}}\n  {{- if eq $sourceKind \"GH_RepoRole\" \"GH_OrgRole\" -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%sMATCH edit_roles=(source)-[:GH_HasBaseRole*0..]->(editor:GH_RepoRole)\\nMATCH edit_scope=(editor)-[:GH_CanAccess]->(repository)\\nWHERE 'edit_repo_protections' IN editor.permissions_repository\\nMATCH write_roles=(source)-[:GH_HasBaseRole*0..]->(writer:GH_RepoRole)\\nMATCH write_scope=(writer)-[:GH_CanAccess]->(repository)\\nWHERE 'write_repo_contents' IN writer.permissions_repository\\n\" $query -}}\n      {{- $result = printf \"%s, edit_roles, edit_scope, write_roles, write_scope\" $result -}}\n    {{- else -}}\n      {{- $query = printf \"%sWHERE 'edit_repo_protections' IN source.permissions_repository\\n\" $query -}}\n    {{- end -}}\n  {{- else if eq $sourceKind \"GH_AppInstallation\" -}}\n    {{- $query = printf \"%sWHERE source.target_type = 'Organization' AND source.suspended_at IS NULL AND 'administration:write' IN source.permissions_repository\" $query -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%s AND 'contents:write' IN source.permissions_repository\" $query -}}\n    {{- else if $scope -}}\n      {{- $query = printf \"%s AND source.repository_selection = 'all'\\nMATCH members=(scope)-[:GH_ScopedTo]->(:GH_Repository)\" $query -}}\n      {{- $result = \"grant, members\" -}}\n    {{- end -}}\n    {{- $query = printf \"%s\\n\" $query -}}\n  {{- else -}}\n    {{- if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $query = printf \"MATCH grant=%s-[:GH_AuthorizedForOrganization]->(organization:GH_Organization)\\nMATCH %s\\nWHERE repository.environmentid = organization.node_id AND source.credential_state = 'active' AND ('repo' IN source.scopes OR ('public_repo' IN source.scopes AND (repository.private IS NULL OR repository.private = false) AND (repository.visibility = 'public' OR (repository.visibility IS NULL AND repository.private = false))))\" $source $repository -}}\n    {{- else -}}\n      {{- $query = printf \"%sWHERE source.token_expired = false AND 'administration:write' IN source.permissions_repository\" $query -}}\n      {{- if $branch -}}\n        {{- $query = printf \"%s AND 'contents:write' IN source.permissions_repository\" $query -}}\n      {{- end -}}\n    {{- end -}}\n    {{- $expiry := .Source.Properties.token_expires_at | default \"\" -}}\n    {{- if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $expiry = .Source.Properties.expires_at | default \"\" -}}\n    {{- end -}}\n    {{- if ne $expiry \"\" -}}\n      {{- $expiry = $expiry | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n      {{- $query = printf \"%s AND datetime() < datetime('%s')\" $query $expiry -}}\n    {{- end -}}\n    {{- $query = printf \"%s\\nMATCH ownership=(owner:GH_User)-[:GH_HasPersonalAccessToken]->(source)\\nMATCH edit_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(editor:GH_Role)\\nMATCH edit_scope=(editor)-[:GH_CanAccess|GH_ScopedTo*1..2]->(repository)\\nWHERE 'edit_repo_protections' IN editor.permissions_repository\\n\" $query -}}\n    {{- $result = printf \"%s, ownership, edit_roles, edit_scope\" $result -}}\n    {{- if $branch -}}\n      {{- $query = printf \"%sMATCH write_roles=(owner)-[:GH_HasRole|GH_HasBaseRole|GH_MemberOf*1..]->(writer:GH_Role)\\nMATCH write_scope=(writer)-[:GH_CanAccess|GH_ScopedTo*1..2]->(repository)\\nWHERE 'write_repo_contents' IN writer.permissions_repository\\n\" $query -}}\n      {{- $result = printf \"%s, write_roles, write_scope\" $result -}}\n    {{- end -}}\n  {{- end -}}\n  {{- if $branch -}}\n    {{- $query = printf \"%sMATCH protection=(repository)-[:GH_Contains]->(:GH_BranchProtectionRule)-[:GH_ProtectedBy]->(:GH_Branch {node_id: '%s'})\\n\" $query $targetID -}}\n    {{- $result = printf \"%s, protection\" $result -}}\n  {{- end -}}\n  {{- $query = printf \"%sRETURN %s\\nLIMIT 500\" $query $result -}}\n[View supporting access in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $query | b64enc | urlquery }})\n{{- else -}}\nSupporting access is unavailable for this relationship.\n{{- end -}}"
           }
         }
       }
@@ -2671,6 +2371,20 @@
       "name": "GH_CanReadSecret",
       "description": "Org role can read organization secrets by creating a repository in scope",
       "is_traversable": true
+    },
+    {
+      "name": "GH_CanReadVariable",
+      "description": "A role or credential can retrieve a GitHub Actions configuration variable.",
+      "is_traversable": true,
+      "info": {
+        "supporting_access": {
+          "title": "Composition",
+          "position": 1,
+          "markdown": {
+            "content": "{{- $sourceKind := \"\" -}}\n{{- range .Source.Kinds -}}\n  {{- if eq .Name \"GH_OrgRole\" \"GH_RepoRole\" \"GH_ClassicPersonalAccessToken\" \"GH_PersonalAccessToken\" \"GH_AppInstallation\" -}}\n    {{- $sourceKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $targetKind := \"\" -}}\n{{- range .Target.Kinds -}}\n  {{- if eq .Name \"GH_OrgVariable\" \"GH_RepoVariable\" \"GH_EnvironmentVariable\" \"GH_Scope\" -}}\n    {{- $targetKind = .Name -}}\n  {{- end -}}\n{{- end -}}\n{{- $sourceID := .Source.Properties.node_id | default \"\" | trim | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n{{- $targetID := .Target.Properties.node_id | default \"\" | trim | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" -}}\n{{- $scope := .Target.Properties.scope | default \"\" -}}\n{{- $scopeType := .Target.Properties.scope_type | default \"\" -}}\n{{- $validScope := and (eq $scopeType \"organization_variable\") (eq $scope \"all\" \"private_or_internal\") (eq $sourceKind \"GH_OrgRole\" \"GH_AppInstallation\") -}}\n{{- if and (ne $sourceKind \"\") (ne $targetKind \"\") (ne $sourceID \"\") (ne $targetID \"\") (or (ne $targetKind \"GH_Scope\") $validScope) -}}\n  {{- $query := printf \"MATCH (source:%s {node_id: '%s'}), (target:%s {node_id: '%s'})\\n\" $sourceKind $sourceID $targetKind $targetID -}}\n  {{- $isPAT := eq $sourceKind \"GH_ClassicPersonalAccessToken\" \"GH_PersonalAccessToken\" -}}\n  {{- $repoGrant := \"('actions_variables:read' IN source.permissions_repository OR 'actions_variables:write' IN source.permissions_repository)\" -}}\n  {{- $orgGrant := \"('organization_actions_variables:read' IN source.permissions_organization OR 'organization_actions_variables:write' IN source.permissions_organization)\" -}}\n  {{- $appActive := \"source.target_type = 'Organization' AND source.suspended_at IS NULL\" -}}\n  {{- $result := \"\" -}}\n  {{- if eq $targetKind \"GH_Scope\" -}}\n    {{- if eq $sourceKind \"GH_OrgRole\" -}}\n      {{- $creationEdges := \"GH_CanCreateInternalRepositories|GH_CanCreatePrivateRepositories\" -}}\n      {{- if eq $scope \"all\" -}}\n        {{- $creationEdges = printf \"%s|GH_CanCreateRepositories|GH_CanCreatePublicRepositories\" $creationEdges -}}\n      {{- end -}}\n      {{- $query = printf \"%sMATCH creation=(source)-[:%s]->(:GH_Organization)-[:GH_Contains]->(target)\\nWHERE source.type = 'default' AND source.short_name IN ['owners', 'members']\\n\" $query $creationEdges -}}\n    {{- else -}}\n      {{- $creationPolicy := \"(org.members_can_create_private_repositories = true OR org.members_can_create_internal_repositories = true)\" -}}\n      {{- if eq $scope \"all\" -}}\n        {{- $creationPolicy = printf \"(%s OR org.members_can_create_repositories = true OR org.members_can_create_public_repositories = true)\" $creationPolicy -}}\n      {{- end -}}\n      {{- $query = printf \"%sMATCH creation=(source)-[:GH_CanAccess]->(org:GH_Organization)-[:GH_Contains]->(target)\\nWHERE %s AND source.repository_selection = 'all' AND 'administration:write' IN source.permissions_repository AND %s AND %s\\n\" $query $appActive $repoGrant $creationPolicy -}}\n    {{- end -}}\n    {{- $query = printf \"%sMATCH variables=(target)-[:GH_ScopedTo]->(:GH_OrgVariable)\\n\" $query -}}\n    {{- $result = \"creation, variables\" -}}\n  {{- else -}}\n    {{- if eq $sourceKind \"GH_AppInstallation\" -}}\n      {{- $query = printf \"%sWHERE %s\\n\" $query $appActive -}}\n    {{- else if eq $sourceKind \"GH_PersonalAccessToken\" -}}\n      {{- $query = printf \"%sWHERE source.token_expired = false AND (source.token_expires_at IS NULL OR datetime() < datetime(source.token_expires_at)) AND (source.expires_at IS NULL OR datetime() < datetime(source.expires_at))\\n\" $query -}}\n    {{- else if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $query = printf \"%sWHERE source.credential_state = 'active' AND (source.expires_at IS NULL OR datetime() < datetime(source.expires_at))\\n\" $query -}}\n    {{- end -}}\n    {{- if $isPAT -}}\n      {{- $query = printf \"%sMATCH ownership=(owner:GH_User)-[:GH_HasPersonalAccessToken]->(source)\\n\" $query -}}\n      {{- $result = \", ownership\" -}}\n    {{- end -}}\n    {{- $viaRepo := \"repository_variable=(repo:GH_Repository)-[:GH_HasVariable]->(target)\" -}}\n    {{- if eq $targetKind \"GH_OrgVariable\" -}}\n      {{- $viaRepo = \"repository_variable=(repo:GH_Repository)-[:GH_HasVariable|GH_ScopedTo*1..2]->(target)\" -}}\n    {{- else if eq $targetKind \"GH_EnvironmentVariable\" -}}\n      {{- $viaRepo = \"repository_variable=(repo:GH_Repository)-[:GH_Contains]->(:GH_Environment)-[:GH_HasVariable]->(target)\" -}}\n      {{- $repoGrant = \"('environments:read' IN source.permissions_repository OR 'environments:write' IN source.permissions_repository)\" -}}\n    {{- end -}}\n    {{- $repoMatch := printf \"%s, repository_grant=(source)-[:GH_CanAccess|GH_ScopedTo*1..2]->(repo)\" $viaRepo -}}\n    {{- $repoPredicate := \"'write_repo_contents' IN source.permissions_repository\" -}}\n    {{- if eq $sourceKind \"GH_AppInstallation\" \"GH_PersonalAccessToken\" -}}\n      {{- $repoPredicate = printf \"%s AND repo.environmentid = source.environmentid\" $repoGrant -}}\n    {{- else if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n      {{- $repoMatch = printf \"%s, repository_grant=(source)-[:GH_AuthorizedForOrganization]->(repository_org:GH_Organization)\" $viaRepo -}}\n      {{- $repoPredicate = \"'repo' IN source.scopes AND repo.environmentid = repository_org.node_id\" -}}\n    {{- end -}}\n    {{- $repoPaths := \"repository_variable, repository_grant\" -}}\n    {{- $repoRoleScopeMatch := \"\" -}}\n    {{- if $isPAT -}}\n      {{- $repoMatch = printf \"%s, repository_roles=(owner)-[:GH_HasRole|GH_MemberOf|GH_HasBaseRole*1..]->(repo_role:GH_Role), repository_authority=(repo_role)-[:GH_CanAccess]->(role_scope)\" $repoMatch -}}\n      {{- $repoPredicate = printf \"%s AND 'write_repo_contents' IN repo_role.permissions_repository AND (role_scope = repo OR (role_scope:GH_Scope AND (role_scope)-[:GH_ScopedTo]->(repo)))\" $repoPredicate -}}\n      {{- $repoPaths = printf \"%s, repository_roles, repository_authority, repository_role_scope\" $repoPaths -}}\n      {{- $repoRoleScopeMatch = \"OPTIONAL MATCH repository_role_scope=(role_scope:GH_Scope)-[:GH_ScopedTo]->(repo)\\nWHERE repository_authority IS NOT NULL\\n\" -}}\n    {{- end -}}\n    {{- if and (eq $targetKind \"GH_OrgVariable\") (ne $sourceKind \"GH_RepoRole\") -}}\n      {{- $orgAccess := \"GH_CanAccess\" -}}\n      {{- $orgPredicate := \"'write_organization_actions_variables' IN source.permissions_organization\" -}}\n      {{- if eq $sourceKind \"GH_AppInstallation\" \"GH_PersonalAccessToken\" -}}\n        {{- $orgPredicate = printf \"%s AND organization.node_id = source.environmentid\" $orgGrant -}}\n      {{- else if eq $sourceKind \"GH_ClassicPersonalAccessToken\" -}}\n        {{- $orgAccess = \"GH_AuthorizedForOrganization\" -}}\n        {{- $orgPredicate = \"'admin:org' IN source.scopes\" -}}\n      {{- end -}}\n      {{- $orgMatch := printf \"organization_grant=(source)-[:%s]->(organization:GH_Organization)-[:GH_Contains]->(target)\" $orgAccess -}}\n      {{- $orgPaths := \"organization_grant\" -}}\n      {{- if $isPAT -}}\n        {{- $orgMatch = printf \"%s, organization_authority=(owner)-[:GH_HasRole|GH_MemberOf*1..]->(org_role:GH_OrgRole)-[:GH_CanAccess]->(organization)\" $orgMatch -}}\n        {{- $orgPredicate = printf \"%s AND 'write_organization_actions_variables' IN org_role.permissions_organization\" $orgPredicate -}}\n        {{- $orgPaths = printf \"%s, organization_authority\" $orgPaths -}}\n      {{- end -}}\n      {{- $result = printf \"%s, %s%s\" $repoPaths $orgPaths $result -}}\n      {{- $query = printf \"%sOPTIONAL MATCH %s\\nWHERE %s\\n%sOPTIONAL MATCH %s\\nWHERE %s\\nWITH %s\\nWHERE repository_variable IS NOT NULL OR organization_grant IS NOT NULL\\n\" $query $repoMatch $repoPredicate $repoRoleScopeMatch $orgMatch $orgPredicate $result -}}\n    {{- else -}}\n      {{- $query = printf \"%sMATCH %s\\nWHERE %s\\n%s\" $query $repoMatch $repoPredicate $repoRoleScopeMatch -}}\n      {{- $result = printf \"%s%s\" $repoPaths $result -}}\n    {{- end -}}\n  {{- end -}}\n  {{- $query = printf \"%sRETURN %s\\nLIMIT 500\" $query $result -}}\n[View supporting access in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $query | b64enc | urlquery }})\n{{- else -}}\nSupporting access is unavailable for this relationship.\n{{- end -}}"
+          }
+        }
+      }
     },
     {
       "name": "GH_CanReadSecretScanningAlert",

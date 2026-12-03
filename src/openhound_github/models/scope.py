@@ -34,6 +34,25 @@ def scope_node_id(org_node_id: str, scope_type: str, scope: str) -> str:
     return f"GH_Scope_{org_node_id}_{scope_type}_{scope}"
 
 
+def repository_creation_edge_kinds(scope: str) -> tuple[str, ...]:
+    if scope == ALL_REPOSITORIES_SCOPE:
+        return _ALL_REPOSITORY_CREATION_EDGE_KINDS
+    if scope == PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE:
+        return _PRIVATE_REPOSITORY_CREATION_EDGE_KINDS
+    return ()
+
+
+def repository_creation_allowed(
+    scope: str, creation_flags: tuple[bool | None, ...] | None
+) -> bool:
+    """Check the collected organization-wide creation policy for a scope."""
+    edge_kinds = repository_creation_edge_kinds(scope)
+    return any(
+        bool(flag) and kind in edge_kinds
+        for kind, flag in zip(_ALL_REPOSITORY_CREATION_EDGE_KINDS, creation_flags or ())
+    )
+
+
 @dataclass
 class GHScopeProperties(GHNodeProperties):
     collected: bool = True
@@ -138,6 +157,13 @@ class GHScopeProperties(GHNodeProperties):
             ),
             traversable=True,
         ),
+        EdgeDef(
+            start=nk.ORG_ROLE,
+            end=nk.SCOPE,
+            kind=ek.CAN_READ_VARIABLE,
+            description="Org role can read variables by creating a repository in scope",
+            traversable=True,
+        ),
     ],
 )
 class Scope(BaseAsset):
@@ -169,14 +195,6 @@ class Scope(BaseAsset):
             ),
         )
 
-    @property
-    def _repository_creation_edge_kinds(self) -> tuple[str, ...]:
-        if self.scope == ALL_REPOSITORIES_SCOPE:
-            return _ALL_REPOSITORY_CREATION_EDGE_KINDS
-        if self.scope == PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE:
-            return _PRIVATE_REPOSITORY_CREATION_EDGE_KINDS
-        return ()
-
     def _read_secret_query(self, role_node_id: str, edge_kinds: tuple[str, ...]) -> str:
         creation_edges = "|".join(edge_kinds)
         return (
@@ -186,53 +204,49 @@ class Scope(BaseAsset):
             f"(:GH_Scope {{node_id:'{self.node_id}'}}) RETURN p"
         )
 
-    def _members_can_create_repository_in_scope(
-        self, edge_kinds: tuple[str, ...]
-    ) -> bool:
-        creation_flags = self._lookup.members_can_create_repository(self.org_login)
-        if not creation_flags:
-            return False
-
-        permissions = dict(zip(_ALL_REPOSITORY_CREATION_EDGE_KINDS, creation_flags))
-        return any(bool(permissions.get(edge_kind)) for edge_kind in edge_kinds)
-
     @property
-    def _can_read_secret_edges(self):
-        if self.scope_type != ORGANIZATION_SECRET_SCOPE_TYPE:
+    def _repository_creation_read_edges(self):
+        kind = {
+            ORGANIZATION_SECRET_SCOPE_TYPE: ek.CAN_READ_SECRET,
+            ORGANIZATION_VARIABLE_SCOPE_TYPE: ek.CAN_READ_VARIABLE,
+        }.get(self.scope_type)
+        edge_kinds = repository_creation_edge_kinds(self.scope)
+        if kind is None or not edge_kinds:
             return
         if not self._lookup.canonical_scope_has_targets(
             self.org_login, self.scope_type, self.scope
         ):
             return
 
-        edge_kinds = self._repository_creation_edge_kinds
-        if not edge_kinds:
-            return
-        owners_role_id = self._lookup.org_role_node_id(self.org_node_id, "owners")
-        yield Edge(
-            kind=ek.CAN_READ_SECRET,
-            start=EdgePath(value=owners_role_id, match_by="id"),
-            end=EdgePath(value=self.node_id, match_by="id"),
-            properties=GHEdgeProperties(
-                traversable=True,
-                composed=True,
-                query_composition=self._read_secret_query(owners_role_id, edge_kinds),
-            ),
-        )
-
-        if self._members_can_create_repository_in_scope(edge_kinds):
-            members_role_id = self._lookup.org_role_node_id(self.org_node_id, "members")
-            yield Edge(
-                kind=ek.CAN_READ_SECRET,
-                start=EdgePath(value=members_role_id, match_by="id"),
-                end=EdgePath(value=self.node_id, match_by="id"),
-                properties=GHEdgeProperties(
+        role_names = ["owners"]
+        if repository_creation_allowed(
+            self.scope, self._lookup.members_can_create_repository(self.org_login)
+        ):
+            role_names.append("members")
+        for role_name in role_names:
+            role_id = (
+                self._lookup.org_role_node_id(
+                    self.org_node_id, role_name, builtin_only=True
+                )
+                if kind == ek.CAN_READ_VARIABLE
+                else self._lookup.org_role_node_id(self.org_node_id, role_name)
+            )
+            if not role_id:
+                continue
+            properties = (
+                GHEdgeProperties(
                     traversable=True,
                     composed=True,
-                    query_composition=self._read_secret_query(
-                        members_role_id, edge_kinds
-                    ),
-                ),
+                    query_composition=self._read_secret_query(role_id, edge_kinds),
+                )
+                if kind == ek.CAN_READ_SECRET
+                else EdgeProperties(traversable=True)
+            )
+            yield Edge(
+                kind=kind,
+                start=EdgePath(value=role_id, match_by="id"),
+                end=EdgePath(value=self.node_id, match_by="id"),
+                properties=properties,
             )
 
     @property
@@ -243,7 +257,7 @@ class Scope(BaseAsset):
             end=EdgePath(value=self.node_id, match_by="id"),
             properties=EdgeProperties(traversable=False),
         )
-        yield from self._can_read_secret_edges
+        yield from self._repository_creation_read_edges
         if (
             self.scope_type == REPOSITORY_BRANCH_CREATION_SCOPE_TYPE
             and self.scope == UNRESTRICTED_BRANCH_CREATION_SCOPE

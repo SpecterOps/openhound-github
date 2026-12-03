@@ -15,6 +15,7 @@ from openhound_github.app_installation_ids import (
 from openhound_github.runner_ids import runner_group_node_id, runner_node_id
 from openhound_github.enterprise_team_ids import enterprise_team_node_id
 from openhound_github.workflow_reference_scope import (
+    RepositoryVariableTargets,
     WorkflowReferenceCandidate,
     WorkflowReferenceKind,
 )
@@ -954,7 +955,7 @@ class GithubLookup(LookupManager):
         table, predicate = target
         row = self._find_single_row(
             f"SELECT COUNT(*) FROM {self.schema}.{table} "
-            f"WHERE org_login = ? AND ({predicate})",
+            f"WHERE lower(org_login) = lower(?) AND ({predicate})",
             [org_login],
         )
         return int(row[0]) if row else 0
@@ -978,14 +979,22 @@ class GithubLookup(LookupManager):
 
     @lru_cache
     def branch_creation_scope_available(self, org_login: str, org_node_id: str) -> bool:
+        return self.canonical_scope_is_collected(
+            org_login, org_node_id, "repository_branch_creation", "unrestricted"
+        )
+
+    @lru_cache
+    def canonical_scope_is_collected(
+        self, org_login: str, org_node_id: str, scope_type: str, scope: str
+    ) -> bool:
         """Older collections may predate this scope; do not emit dangling edges."""
         row = self._find_single_row(
             f"""SELECT EXISTS (
                 SELECT 1 FROM {self.schema}.scopes
                 WHERE lower(org_login) = lower(?) AND org_node_id = ?
-                  AND scope_type = 'repository_branch_creation' AND scope = 'unrestricted'
+                  AND scope_type = ? AND scope = ?
             )""",
-            [org_login, org_node_id],
+            [org_login, org_node_id, scope_type, scope],
         )
         return bool(row and row[0])
 
@@ -1659,22 +1668,80 @@ class GithubLookup(LookupManager):
         include_all_environments: bool = False,
     ) -> tuple[WorkflowReferenceCandidate, ...]:
         """Return same-name targets eligible for a repository and job environment."""
+        return self._reference_scope_candidates(
+            kind, repository_node_id, name, environment_name, include_all_environments
+        )
+
+    @lru_cache
+    def repository_variable_targets(
+        self, repository_node_id: str
+    ) -> RepositoryVariableTargets:
+        """Return all variable IDs available at the repository's three scopes."""
+        targets: dict[str, set[str]] = {
+            "repository": set(),
+            "environment": set(),
+            "organization": set(),
+        }
+        for candidate in self._reference_scope_candidates(
+            "variable",
+            repository_node_id,
+            name=None,
+            environment_name=None,
+            include_all_environments=True,
+        ):
+            targets[candidate.scope].add(candidate.node_id)
+        return RepositoryVariableTargets(
+            repository=frozenset(targets["repository"]),
+            environment=frozenset(targets["environment"]),
+            shared_organization=frozenset(targets["organization"]),
+        )
+
+    @lru_cache
+    def organization_variable_targets(self, organization_node_id: str) -> frozenset[str]:
+        """Return all variable IDs owned by the organization."""
+        rows = self._find_all_objects(
+            f"""
+            SELECT target.node_id
+            FROM {self.schema}.workflow_reference_targets AS target
+            JOIN {self.schema}.organizations AS org
+              ON lower(org.login) = target.org_login
+            WHERE target.kind = 'variable' AND target.scope = 'organization'
+              AND org.node_id = ?
+            """,
+            [organization_node_id],
+        )
+        return frozenset(node_id for (node_id,) in rows)
+
+    def _reference_scope_candidates(
+        self,
+        kind: WorkflowReferenceKind,
+        repository_node_id: str,
+        name: str | None,
+        environment_name: str | None,
+        include_all_environments: bool,
+    ) -> tuple[WorkflowReferenceCandidate, ...]:
         rows = self._find_all_objects(
             f"""
             WITH requested_targets AS (
                 SELECT *
                 FROM {self.schema}.workflow_reference_targets
-                WHERE kind = ? AND reference_name = upper(?)
+                WHERE kind = $kind AND ($name IS NULL OR reference_name = upper($name))
+            ), requested_repository AS (
+                SELECT node_id, org_login, visibility
+                FROM {self.schema}.repositories
+                WHERE node_id = $repository_node_id
             )
             SELECT scope, node_id, environment_name
             FROM requested_targets
-            WHERE repository_node_id = ?
-              AND (scope = 'repository' OR ? OR environment_name = lower(?))
+            WHERE repository_node_id = $repository_node_id
+              AND ($name IS NOT NULL OR EXISTS (SELECT 1 FROM requested_repository))
+              AND (scope = 'repository' OR $include_all_environments
+                   OR environment_name = lower($environment_name))
             UNION ALL
             SELECT target.scope, target.node_id, target.environment_name
             FROM requested_targets AS target
-            JOIN {self.schema}.repositories AS repo
-              ON repo.node_id = ? AND lower(repo.org_login) = target.org_login
+            JOIN requested_repository AS repo
+              ON lower(repo.org_login) = target.org_login
             WHERE target.scope = 'organization'
               AND (
                   target.visibility = 'all'
@@ -1690,14 +1757,13 @@ class GithubLookup(LookupManager):
                   ))
               )
             """,
-            [
-                kind,
-                name,
-                repository_node_id,
-                include_all_environments,
-                environment_name,
-                repository_node_id,
-            ],
+            {
+                "kind": kind,
+                "name": name,
+                "repository_node_id": repository_node_id,
+                "include_all_environments": include_all_environments,
+                "environment_name": environment_name,
+            },
         )
         return tuple(WorkflowReferenceCandidate(*row) for row in rows)
 

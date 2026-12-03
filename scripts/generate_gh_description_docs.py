@@ -37,42 +37,9 @@ COMMON_PROPERTY_DESCRIPTIONS = {
 SCHEMA_ONLY_EDGE_ENDPOINTS = {
     "GH_CanAssumeIdentity": [("GH_Repository", "External cloud identity", True)],
     "GH_CreateRepository": [("GH_OrgRole", "GH_Organization", False)],
-    "GH_ManageOrganizationWebhooks": [("GH_OrgRole", "GH_Organization", False)],
-    "GH_OrgBypassCodeScanningDismissalRequests": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
-    "GH_OrgBypassSecretScanningClosureRequests": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
-    "GH_OrgReviewAndManageSecretScanningBypassRequests": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
-    "GH_OrgReviewAndManageSecretScanningClosureRequests": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
-    "GH_ReadOrganizationActionsUsageMetrics": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
-    "GH_ReadOrganizationCustomOrgRole": [("GH_OrgRole", "GH_Organization", False)],
-    "GH_ReadOrganizationCustomRepoRole": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
     "GH_SyncedTo": [("External identity", "GH_User", True)],
-    "GH_WriteOrganizationActionsSecrets": [("GH_OrgRole", "GH_Organization", False)],
-    "GH_WriteOrganizationActionsSettings": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
-    "GH_WriteOrganizationActionsVariables": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
     "GH_WriteOrganizationCustomOrgRole": [
         ("GH_OrgRole", "GH_Organization", True)
-    ],
-    "GH_WriteOrganizationCustomRepoRole": [
-        ("GH_OrgRole", "GH_Organization", False)
-    ],
-    "GH_WriteOrganizationNetworkConfigurations": [
-        ("GH_OrgRole", "GH_Organization", False)
     ],
 }
 

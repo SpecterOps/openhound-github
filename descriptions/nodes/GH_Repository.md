@@ -102,65 +102,18 @@ graph LR
     n2 -.->|GH_CanAccess| n1
     n3 -->|GH_Owns| n1
     n4 -.->|GH_CanAccess| n1
-    n5 -.->|GH_AddAssignee| n1
-    n5 -.->|GH_AddLabel| n1
     n5 -->|GH_AdminTo| n1
     n5 -.->|GH_BypassBranchProtection| n1
     n5 -.->|GH_CanCreateBranch| n1
     n5 -->|GH_CanCreateEnvironment| n1
     n5 -->|GH_CanPwnRequest| n1
-    n5 -.->|GH_CloseDiscussion| n1
-    n5 -.->|GH_CloseIssue| n1
-    n5 -.->|GH_ClosePullRequest| n1
-    n5 -.->|GH_ConvertIssuesToDiscussions| n1
-    n5 -.->|GH_CreateDiscussionCategory| n1
-    n5 -.->|GH_CreateSoloMergeQueueEntry| n1
-    n5 -.->|GH_CreateTag| n1
     n5 -.->|GH_DeleteAlertsCodeScanning| n1
-    n5 -.->|GH_DeleteDiscussion| n1
-    n5 -.->|GH_DeleteDiscussionComment| n1
-    n5 -.->|GH_DeleteIssue| n1
-    n5 -.->|GH_DeleteTag| n1
-    n5 -.->|GH_EditCategoryOnDiscussion| n1
-    n5 -.->|GH_EditDiscussionCategory| n1
-    n5 -.->|GH_EditDiscussionComment| n1
-    n5 -.->|GH_EditRepoAnnouncementBanners| n1
-    n5 -.->|GH_EditRepoCustomPropertiesValues| n1
-    n5 -.->|GH_EditRepoMetadata| n1
     n5 -->|GH_CanEditProtection| n1
-    n5 -.->|GH_JumpMergeQueue| n1
     n5 -.->|GH_ManageDeployKeys| n1
-    n5 -.->|GH_ManageDiscussionBadges| n1
-    n5 -.->|GH_ManageRepoSecurityProducts| n1
-    n5 -.->|GH_ManageSecurityProducts| n1
-    n5 -.->|GH_ManageSettingsMergeTypes| n1
-    n5 -.->|GH_ManageSettingsPages| n1
-    n5 -.->|GH_ManageSettingsProjects| n1
-    n5 -.->|GH_ManageSettingsWiki| n1
-    n5 -.->|GH_ManageTopics| n1
     n5 -.->|GH_ManageWebhooks| n1
-    n5 -.->|GH_MarkAsDuplicate| n1
     n5 -.->|GH_PushProtectedBranch| n1
-    n5 -.->|GH_ReadCodeScanning| n1
     n5 -.->|GH_ReadRepoContents| n1
-    n5 -.->|GH_RemoveAssignee| n1
-    n5 -.->|GH_RemoveLabel| n1
-    n5 -.->|GH_ReopenDiscussion| n1
-    n5 -.->|GH_ReopenIssue| n1
-    n5 -.->|GH_ReopenPullRequest| n1
-    n5 -.->|GH_RequestPrReview| n1
-    n5 -.->|GH_ResolveDependabotAlerts| n1
-    n5 -.->|GH_ResolveSecretScanningAlerts| n1
     n5 -.->|GH_RunOrgMigration| n1
-    n5 -.->|GH_SetInteractionLimits| n1
-    n5 -.->|GH_SetIssueType| n1
-    n5 -.->|GH_SetMilestone| n1
-    n5 -.->|GH_SetSocialPreview| n1
-    n5 -.->|GH_ToggleDiscussionAnswer| n1
-    n5 -.->|GH_ToggleDiscussionCommentMinimize| n1
-    n5 -.->|GH_ViewDependabotAlerts| n1
-    n5 -.->|GH_ViewSecretScanningAlerts| n1
-    n5 -.->|GH_WriteCodeScanning| n1
     n5 -.->|GH_WriteRepoContents| n1
     n5 -.->|GH_WriteRepoPullRequests| n1
     n1 -.->|GH_Contains| n6

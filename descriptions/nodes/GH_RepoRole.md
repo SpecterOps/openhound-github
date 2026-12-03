@@ -48,65 +48,18 @@ graph LR
     n0 -->|GH_CanDeployToEnvironment| n2
     n0 -->|GH_CanEditEnvironment| n2
     n0 -->|GH_HasBaseRole| n0
-    n0 -.->|GH_AddAssignee| n3
-    n0 -.->|GH_AddLabel| n3
     n0 -->|GH_AdminTo| n3
     n0 -.->|GH_BypassBranchProtection| n3
     n0 -.->|GH_CanCreateBranch| n3
     n0 -->|GH_CanCreateEnvironment| n3
     n0 -->|GH_CanPwnRequest| n3
-    n0 -.->|GH_CloseDiscussion| n3
-    n0 -.->|GH_CloseIssue| n3
-    n0 -.->|GH_ClosePullRequest| n3
-    n0 -.->|GH_ConvertIssuesToDiscussions| n3
-    n0 -.->|GH_CreateDiscussionCategory| n3
-    n0 -.->|GH_CreateSoloMergeQueueEntry| n3
-    n0 -.->|GH_CreateTag| n3
     n0 -.->|GH_DeleteAlertsCodeScanning| n3
-    n0 -.->|GH_DeleteDiscussion| n3
-    n0 -.->|GH_DeleteDiscussionComment| n3
-    n0 -.->|GH_DeleteIssue| n3
-    n0 -.->|GH_DeleteTag| n3
-    n0 -.->|GH_EditCategoryOnDiscussion| n3
-    n0 -.->|GH_EditDiscussionCategory| n3
-    n0 -.->|GH_EditDiscussionComment| n3
-    n0 -.->|GH_EditRepoAnnouncementBanners| n3
-    n0 -.->|GH_EditRepoCustomPropertiesValues| n3
-    n0 -.->|GH_EditRepoMetadata| n3
     n0 -->|GH_CanEditProtection| n3
-    n0 -.->|GH_JumpMergeQueue| n3
     n0 -.->|GH_ManageDeployKeys| n3
-    n0 -.->|GH_ManageDiscussionBadges| n3
-    n0 -.->|GH_ManageRepoSecurityProducts| n3
-    n0 -.->|GH_ManageSecurityProducts| n3
-    n0 -.->|GH_ManageSettingsMergeTypes| n3
-    n0 -.->|GH_ManageSettingsPages| n3
-    n0 -.->|GH_ManageSettingsProjects| n3
-    n0 -.->|GH_ManageSettingsWiki| n3
-    n0 -.->|GH_ManageTopics| n3
     n0 -.->|GH_ManageWebhooks| n3
-    n0 -.->|GH_MarkAsDuplicate| n3
     n0 -.->|GH_PushProtectedBranch| n3
-    n0 -.->|GH_ReadCodeScanning| n3
     n0 -.->|GH_ReadRepoContents| n3
-    n0 -.->|GH_RemoveAssignee| n3
-    n0 -.->|GH_RemoveLabel| n3
-    n0 -.->|GH_ReopenDiscussion| n3
-    n0 -.->|GH_ReopenIssue| n3
-    n0 -.->|GH_ReopenPullRequest| n3
-    n0 -.->|GH_RequestPrReview| n3
-    n0 -.->|GH_ResolveDependabotAlerts| n3
-    n0 -.->|GH_ResolveSecretScanningAlerts| n3
     n0 -.->|GH_RunOrgMigration| n3
-    n0 -.->|GH_SetInteractionLimits| n3
-    n0 -.->|GH_SetIssueType| n3
-    n0 -.->|GH_SetMilestone| n3
-    n0 -.->|GH_SetSocialPreview| n3
-    n0 -.->|GH_ToggleDiscussionAnswer| n3
-    n0 -.->|GH_ToggleDiscussionCommentMinimize| n3
-    n0 -.->|GH_ViewDependabotAlerts| n3
-    n0 -.->|GH_ViewSecretScanningAlerts| n3
-    n0 -.->|GH_WriteCodeScanning| n3
     n0 -.->|GH_WriteRepoContents| n3
     n0 -.->|GH_WriteRepoPullRequests| n3
     n0 -->|GH_CanReadSecretScanningAlert| n4

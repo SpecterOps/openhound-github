@@ -6,9 +6,8 @@ This traversable edge indicates that a role or credential can read a specific
 secret-scanning alert, including its exposed secret. The existing GH_ValidToken
 relationship can continue the path to a user when applicable.
 
-Evaluation uses normalized permission properties and collected resource scope,
-not GH_ViewSecretScanningAlerts or other permission/capability edges. Organization
-roles with `manage_security_products` in `permissions_organization` can read all
+Evaluation uses normalized permission properties and collected resource scope.
+Organization roles with `manage_security_products` in `permissions_organization` can read all
 collected alerts in their organization. Roles with `view_secret_scanning_alerts`
 in `permissions_repository` can read alerts only in the repository set represented
 by their GH_CanAccess / GH_Scope relationships. Repository roles target one

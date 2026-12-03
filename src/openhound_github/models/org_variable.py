@@ -10,6 +10,7 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
+from openhound_github.variable_ids import variable_node_id
 from openhound_github.models.scope import (
     ALL_REPOSITORIES_SCOPE,
     ORGANIZATION_VARIABLE_SCOPE_TYPE,
@@ -97,7 +98,7 @@ class OrgVariable(BaseAsset):
 
     @property
     def node_id(self) -> str:
-        return f"GH_OrgVariable_{self.org_node_id}_{self.name}"
+        return variable_node_id(nk.ORG_VARIABLE, self.org_node_id, self.name)
 
     @property
     def as_node(self) -> GHNode:
@@ -192,7 +193,7 @@ class SelectedOrgVariable(BaseAsset):
 
     @property
     def node_id(self) -> str:
-        return f"GH_OrgVariable_{self.org_node_id}_{self.name}"
+        return variable_node_id(nk.ORG_VARIABLE, self.org_node_id, self.name)
 
     @property
     def as_node(self):
