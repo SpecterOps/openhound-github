@@ -117,8 +117,9 @@ def test_normalized_saml_assets_build_library_nodes_and_edges() -> None:
     assert acs_node.kinds == ["SAML_AssertionConsumerService", "SAML"]
     assert sp_node.properties.native_object_id == "IDP_1"
     assert sp_node.properties.environmentid == "ORG_1"
-    assert sp_node.properties.github_deployment_id == DEFAULT_GITHUB_DEPLOYMENT_ID
-    assert sp_node.properties.github_web_origin == DEFAULT_GITHUB_WEB_ORIGIN
+    assert sp_node.properties.gh_deployment_id == DEFAULT_GITHUB_DEPLOYMENT_ID
+    assert sp_node.properties.gh_web_origin == DEFAULT_GITHUB_WEB_ORIGIN
+    assert sp_node.properties.entity_id == "https://github.com/orgs/acme"
     assert issuer_node.properties.entity_id == "https://issuer.example.com"
     assert acs_node.properties.acs_url == "https://github.com/orgs/acme/saml/consume"
     assert acs_node.properties.sp_entity_id == "https://github.com/orgs/acme"
@@ -264,10 +265,13 @@ def test_saml_account_edge_emits_contract_evidence_and_direct_user_mapping() -> 
         "11111111-1111-4111-8111-111111111111"
     ]
     assert account_edge.properties.direct_binding is True
-    assert account_edge.properties.github_direct_binding_source == (
+    assert account_edge.properties.direct_binding_source == (
         "GH_ExternalIdentity.saml_identity"
     )
-    assert account_edge.properties.github_external_identity_id == "external-identity-1"
+    assert account_edge.properties.gh_external_identity_id == "external-identity-1"
+    assert account_edge.properties.native_relationship_kind == nk.EXTERNAL_IDENTITY
+    assert account_edge.properties.native_object_id == "external-identity-1"
+    assert account_edge.properties.source_field is None
     assert account_edge.start.value == _scope_assets()[0].as_node.id
     assert account_edge.end.value == "USER_1"
 
@@ -353,9 +357,10 @@ def test_enterprise_scim_only_identity_emits_managed_user_binding() -> None:
         "managed@example.com"
     ]
     assert account_edge.properties.entra_object_id_match_values == []
-    assert account_edge.properties.github_direct_binding_source == (
+    assert account_edge.properties.direct_binding_source == (
         "GH_ExternalIdentity.scim_identity (Enterprise Managed Users)"
     )
+    assert account_edge.properties.source_field == "scimIdentity.username"
 
 
 def test_entra_object_id_claim_that_is_not_a_uuid_stays_untyped() -> None:

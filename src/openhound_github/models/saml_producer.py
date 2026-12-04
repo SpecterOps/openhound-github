@@ -28,12 +28,10 @@ from .saml_helpers import (
 
 logger = logging.getLogger(__name__)
 
-# `github_` is the prefix for every collector-owned property on a SAML node or
-# edge, so `github_deployment_id` and `github_web_origin` keep their names.
 SAML = Producer(
     name="github_saml",
     extension="openhound-github",
-    prefix="github_",
+    prefix="gh_",
     technology="github",
     source_kind=SAML_SOURCE_KIND,
 )
