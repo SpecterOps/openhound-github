@@ -89,10 +89,13 @@ class SamlServiceProvider(BaseAsset):
         )
         return replace(
             fact,
+            entity_id=route_fact(
+                self.environment_type, self.environment_slug, self.github_web_origin
+            ).sp_entity_id,
             extras={
-                "github_scope_type": normalize_scope_type(self.environment_type),
-                "github_scope_slug": self.environment_slug,
-                "github_deployment_id": self.github_deployment_id,
-                "github_web_origin": self.github_web_origin,
+                "gh_scope_type": normalize_scope_type(self.environment_type),
+                "gh_scope_slug": self.environment_slug,
+                "gh_deployment_id": self.github_deployment_id,
+                "gh_web_origin": self.github_web_origin,
             },
         )

@@ -296,6 +296,21 @@ class ExternalIdentity(BaseAsset):
             return "GH_ExternalIdentity.scim_identity (Enterprise Managed Users)"
         return None
 
+    @property
+    def saml_source_field(self) -> str | None:
+        """Name the source field when all retained values come from one field."""
+        fields: list[str] = []
+        if self.saml_identity:
+            if saml_account_match_values(self.saml_identity.username):
+                fields.append("samlIdentity.username")
+            if saml_account_match_values(self.saml_identity.name_id):
+                fields.append("samlIdentity.nameId")
+            if self.entra_object_id_claim_values:
+                fields.append("samlIdentity.attributes")
+        if self.enterprise_managed_user_scim_match_values:
+            fields.append("scimIdentity.username")
+        return fields[0] if len(fields) == 1 else None
+
     def _saml_account_edges(self) -> list[Edge]:
         """Return `SAML_HasAccount` from the scope's service provider to the user.
 
@@ -316,18 +331,17 @@ class ExternalIdentity(BaseAsset):
             accounts=[
                 AccountFact(
                     account=EdgePath(value=self.user.id, match_by="id"),
-                    native_object_id=self.user.id,
-                    native_object_name=self.user.login,
+                    proof_object_kind=nk.EXTERNAL_IDENTITY,
+                    proof_object_id=self.node_id,
                     match_values=match_values,
                     entra_object_id_match_values=self.entra_object_id_match_values,
                     scoped_exact_match_values=scoped_exact,
                     # The library needs scoped values to accept a direct binding.
                     direct_binding=bool(scoped_exact),
                     account_state="unknown",
-                    extras={
-                        "github_direct_binding_source": self.saml_direct_binding_source,
-                        "github_external_identity_id": self.node_id,
-                    },
+                    source_field=self.saml_source_field,
+                    direct_binding_source=self.saml_direct_binding_source,
+                    extras={"gh_external_identity_id": self.node_id},
                 )
             ],
         )
