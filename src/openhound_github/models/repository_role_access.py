@@ -1,6 +1,7 @@
 """Resolve repository grants and effective role permissions from collected data."""
 
 import json
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
@@ -16,6 +17,7 @@ from openhound_github.role_ids import role_node_id
 from openhound_github.models.role_permissions import role_permission_properties
 
 
+ADMIN_REPO = "admin_repo"
 EDIT_REPO_PROTECTIONS = "edit_repo_protections"
 
 
@@ -166,6 +168,21 @@ class RepositoryRoleAccess:
             replace(role, repositories=self.organization_repositories(role.org_id))
             for role in self.organization_roles
         ] + self.repository_roles
+
+    @lru_cache
+    def direct_repository_permission_grants(
+        self, permission: str
+    ) -> dict[str, tuple[str, ...]]:
+        """Index explicit role grants by repository, without expanding inheritance."""
+        grants: dict[str, set[str]] = defaultdict(set)
+        for role in self.roles:
+            if permission in (role.properties.get("permissions_repository") or ()):
+                for repository_id in role.repositories:
+                    grants[repository_id].add(role.node_id)
+        return {
+            repository_id: tuple(sorted(role_ids))
+            for repository_id, role_ids in grants.items()
+        }
 
     def _load_roles(self, kind, table):
         result = []

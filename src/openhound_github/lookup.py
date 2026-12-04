@@ -1862,6 +1862,31 @@ class GithubLookup(LookupManager):
         )
 
     @lru_cache
+    def environment_node_ids_by_repository(self) -> dict[str, tuple[str, ...]]:
+        """Index collected environment IDs for repository-scoped capabilities."""
+        columns = self._find_single_object(
+            """SELECT count(*) FROM information_schema.columns
+            WHERE table_schema = ? AND table_name = 'environments'
+              AND column_name IN ('repository_node_id', 'node_id')""",
+            [self.schema],
+        )
+        if columns != "2":
+            return {}
+
+        environments: dict[str, list[str]] = {}
+        for repository_id, node_id in self._find_all_objects(f"""
+            SELECT DISTINCT repository_node_id, node_id
+            FROM {self.schema}.environments
+            WHERE repository_node_id IS NOT NULL AND node_id IS NOT NULL
+              AND node_id <> ''
+            ORDER BY repository_node_id, node_id
+        """):
+            environments.setdefault(repository_id, []).append(node_id)
+        return {
+            repository_id: tuple(node_ids) for repository_id, node_ids in environments.items()
+        }
+
+    @lru_cache
     def environment_deployment_branch_policy(
         self, environment_name: str, repository_node_id: str
     ) -> tuple[bool, bool] | None:

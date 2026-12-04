@@ -195,7 +195,7 @@ def test_selected_repository_id_resolves_to_access_edge():
         (None, {"administration": "write"}, None, "Organization", []),
     ],
 )
-def test_app_protection_edit_edges_follow_the_installation_grant(
+def test_app_administration_edges_follow_the_installation_grant(
     selection, permissions, suspended_at, target_type, expected, scope_collected
 ):
     model = AppInstallation(
@@ -253,6 +253,9 @@ def test_app_protection_edit_edges_follow_the_installation_grant(
                 ('B_FOREIGN_RULE', 'R_1', '{"id":"RULE_2"}'),
                 ('B_DANGLING', 'R_1', '{"id":"MISSING"}'),
                 ('B_UNPROTECTED', 'R_1', NULL);
+            CREATE TABLE github.environments (node_id VARCHAR, repository_node_id VARCHAR);
+            INSERT INTO github.environments VALUES
+                ('ENV_1', 'R_1'), ('ENV_1', 'R_1'), ('ENV_2', 'R_2'), ('ENV_OTHER', 'R_OTHER');
         """)
         model._lookup = GithubLookup(connection)
         for row in app_installation_repo_access.__wrapped__(model, ctx):
@@ -265,7 +268,24 @@ def test_app_protection_edit_edges_follow_the_installation_grant(
                 ],
             )
 
-        edges = [edge for edge in model.edges if edge.kind == ek.CAN_EDIT_PROTECTION]
+        relationships = list(model.edges)
+        environment_edits = [
+            edge for edge in relationships if edge.kind == ek.CAN_EDIT_ENVIRONMENT
+        ]
+        environment_by_repository = {"R_1": "ENV_1", "R_2": "ENV_2"}
+        assert [edge.end.value for edge in environment_edits] == [
+            environment_by_repository[repository_id]
+            for repository_id in expected
+            if repository_id in environment_by_repository
+        ]
+        assert all(
+            edge.start.value == model.node_id
+            and edge.start.match_by == edge.end.match_by == "id"
+            and edge.properties.traversable
+            for edge in environment_edits
+        )
+
+        edges = [edge for edge in relationships if edge.kind == ek.CAN_EDIT_PROTECTION]
 
         if selection == "all" and scope_collected and expected:
             expected = [
