@@ -8,6 +8,7 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
+from openhound_github.variable_ids import variable_node_id
 
 
 @dataclass
@@ -77,7 +78,7 @@ class RepoVariable(BaseAsset):
     @property
     def node_id(self) -> str:
         """Synthesize a unique node_id for the variable based on repo and variable name."""
-        return f"GH_Variable_{self.repository_node_id}_{self.name}"
+        return variable_node_id(nk.REPO_VARIABLE, self.repository_node_id, self.name)
 
     @property
     def as_node(self) -> GHNode:

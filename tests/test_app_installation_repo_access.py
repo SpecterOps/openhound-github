@@ -143,6 +143,7 @@ def test_selected_repository_id_resolves_to_access_edge():
     assert edges[0].properties.traversable is False
 
 
+@pytest.mark.parametrize("scope_collected", [True, False])
 @pytest.mark.parametrize(
     ("selection", "permissions", "suspended_at", "target_type", "expected"),
     [
@@ -195,7 +196,7 @@ def test_selected_repository_id_resolves_to_access_edge():
     ],
 )
 def test_app_protection_edit_edges_follow_the_installation_grant(
-    selection, permissions, suspended_at, target_type, expected
+    selection, permissions, suspended_at, target_type, expected, scope_collected
 ):
     model = AppInstallation(
         id=42,
@@ -230,6 +231,15 @@ def test_app_protection_edit_edges_follow_the_installation_grant(
             installation_node_id VARCHAR, repository_database_id BIGINT, org_login VARCHAR
             )"""
         )
+        connection.execute(
+            """CREATE TABLE github.scopes (
+            org_login VARCHAR, org_node_id VARCHAR, scope_type VARCHAR, scope VARCHAR
+            )"""
+        )
+        if scope_collected:
+            connection.execute(
+                "INSERT INTO github.scopes VALUES ('example-org', 'O_1', 'repository', 'all')"
+            )
         connection.execute("""
             CREATE TABLE github.branch_protection_rules (id VARCHAR, repository_node_id VARCHAR);
             CREATE TABLE github.branches
@@ -257,8 +267,14 @@ def test_app_protection_edit_edges_follow_the_installation_grant(
 
         edges = [edge for edge in model.edges if edge.kind == ek.CAN_EDIT_PROTECTION]
 
+        if selection == "all" and scope_collected and expected:
+            expected = [
+                "GH_Scope_O_1_repository_all",
+                *(target for target in expected if target.startswith("B_")),
+            ]
         assert [edge.end.value for edge in edges] == expected
         assert all(edge.start.value == model.node_id for edge in edges)
+        assert all(edge.start.match_by == edge.end.match_by == "id" for edge in edges)
         assert all(edge.properties.traversable for edge in edges)
         assert all(not edge.properties.composed for edge in edges)
         assert all(not hasattr(edge.properties, "query_composition") for edge in edges)

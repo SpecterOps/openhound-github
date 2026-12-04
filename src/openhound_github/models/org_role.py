@@ -23,59 +23,13 @@ from openhound_github.models.scope import (
 )
 from openhound_github.models.app_management import app_management_edges
 from openhound_github.models.repository_role_access import EDIT_REPO_PROTECTIONS
+from openhound_github.models.variable_access import (
+    ORGANIZATION_VARIABLE_ROLE_PERMISSION,
+    REPOSITORY_VARIABLE_ROLE_PERMISSION,
+    variable_read_edges,
+)
 
 _ALL_REPO_PERMISSIONS = ("read", "triage", "write", "maintain", "admin")
-
-_ORG_PERMISSION_EDGES: dict[str, tuple[str, bool]] = {
-    "manage_organization_webhooks": ("GH_ManageOrganizationWebhooks", False),
-    "org_bypass_code_scanning_dismissal_requests": (
-        "GH_OrgBypassCodeScanningDismissalRequests",
-        False,
-    ),
-    "org_bypass_secret_scanning_closure_requests": (
-        "GH_OrgBypassSecretScanningClosureRequests",
-        False,
-    ),
-    "org_review_and_manage_secret_scanning_bypass_requests": (
-        "GH_OrgReviewAndManageSecretScanningBypassRequests",
-        False,
-    ),
-    "org_review_and_manage_secret_scanning_closure_requests": (
-        "GH_OrgReviewAndManageSecretScanningClosureRequests",
-        False,
-    ),
-    "read_organization_actions_usage_metrics": (
-        "GH_ReadOrganizationActionsUsageMetrics",
-        False,
-    ),
-    "read_organization_custom_org_role": ("GH_ReadOrganizationCustomOrgRole", False),
-    "read_organization_custom_repo_role": (
-        "GH_ReadOrganizationCustomRepoRole",
-        False,
-    ),
-    "resolve_secret_scanning_alerts": ("GH_ResolveSecretScanningAlerts", False),
-    "view_secret_scanning_alerts": ("GH_ViewSecretScanningAlerts", False),
-    "write_organization_actions_secrets": (
-        "GH_WriteOrganizationActionsSecrets",
-        False,
-    ),
-    "write_organization_actions_settings": (
-        "GH_WriteOrganizationActionsSettings",
-        False,
-    ),
-    "write_organization_actions_variables": (
-        "GH_WriteOrganizationActionsVariables",
-        False,
-    ),
-    "write_organization_custom_repo_role": (
-        "GH_WriteOrganizationCustomRepoRole",
-        False,
-    ),
-    "write_organization_network_configurations": (
-        "GH_WriteOrganizationNetworkConfigurations",
-        False,
-    ),
-}
 
 
 class Organization(BaseModel):
@@ -130,6 +84,16 @@ class GHOrgRoleProperties(GHNodeProperties):
             description="Role can edit branch or tag protections across its organization",
             traversable=True,
         ),
+        *[
+            EdgeDef(
+                start=nk.ORG_ROLE,
+                end=kind,
+                kind=ek.CAN_READ_VARIABLE,
+                description="Role can read an Actions variable in its organization",
+                traversable=True,
+            )
+            for kind in (nk.REPO_VARIABLE, nk.ENVIRONMENT_VARIABLE, nk.ORG_VARIABLE)
+        ],
         EdgeDef(
             start=nk.ORG_ROLE,
             end=nk.ORGANIZATION,
@@ -235,20 +199,6 @@ class GHOrgRoleProperties(GHNodeProperties):
             description="Role can transfer repositories out of the organization",
             traversable=False,
         ),
-        EdgeDef(
-            start=nk.ORG_ROLE,
-            end=nk.ORGANIZATION,
-            kind=ek.VIEW_SECRET_SCANNING_ALERTS,
-            description="Role can view secret scanning alerts for the organization",
-            traversable=False,
-        ),
-        EdgeDef(
-            start=nk.ORG_ROLE,
-            end=nk.ORGANIZATION,
-            kind=ek.RESOLVE_SECRET_SCANNING_ALERTS,
-            description="Role can resolve secret scanning alerts for the organization",
-            traversable=False,
-        ),
     ],
 )
 class OrgRole(BaseAsset):
@@ -347,6 +297,28 @@ class OrgRole(BaseAsset):
                 start=EdgePath(value=role_id, match_by="id"),
                 end=EdgePath(value=repository_id, match_by="id"),
                 properties=EdgeProperties(traversable=True),
+            )
+
+    @property
+    def _variable_read_edges(self):
+        direct = self._permission_properties
+        can_read_through_repo = (
+            REPOSITORY_VARIABLE_ROLE_PERMISSION in (direct["permissions_repository"] or ())
+        )
+        can_read_from_org = (
+            ORGANIZATION_VARIABLE_ROLE_PERMISSION in (direct["permissions_organization"] or ())
+        )
+        if can_read_through_repo or can_read_from_org:
+            repository_ids = (
+                self._lookup.repository_role_access().organization_repositories(self.org_node_id)
+                if can_read_through_repo
+                else ()
+            )
+            yield from variable_read_edges(
+                self._lookup,
+                source_id=self.node_id,
+                repository_ids=repository_ids,
+                organization_ids=(self.org_node_id,) if can_read_from_org else (),
             )
 
     @property
@@ -456,12 +428,6 @@ class OrgRole(BaseAsset):
                 end=EdgePath(value=self.org_node_id, match_by="id"),
                 properties=EdgeProperties(traversable=False),
             )
-            yield Edge(
-                kind=ek.VIEW_SECRET_SCANNING_ALERTS,
-                start=EdgePath(value=self.node_id, match_by="id"),
-                end=EdgePath(value=self.org_node_id, match_by="id"),
-                properties=EdgeProperties(traversable=False),
-            )
 
     @property
     def _members_edge(self):
@@ -477,19 +443,8 @@ class OrgRole(BaseAsset):
 
     @property
     def _custom_edges(self):
-        if self.type == "custom":
-            if self.base_role and self.base_role in _ALL_REPO_PERMISSIONS:
-                yield from self._repository_base_role_edges(self.base_role)
-            for perm in self.permissions:
-                edge_definition = _ORG_PERMISSION_EDGES.get(perm)
-                if edge_definition:
-                    edge_kind, traversable = edge_definition
-                    yield Edge(
-                        kind=edge_kind,
-                        start=EdgePath(value=self.node_id, match_by="id"),
-                        end=EdgePath(value=self.org_node_id, match_by="id"),
-                        properties=EdgeProperties(traversable=traversable),
-                    )
+        if self.type == "custom" and self.base_role in _ALL_REPO_PERMISSIONS:
+            yield from self._repository_base_role_edges(self.base_role)
 
     @property
     def _contains_edge(self):
@@ -505,6 +460,7 @@ class OrgRole(BaseAsset):
         yield from self._contains_edge
         yield from self._repository_scope_edges
         yield from self._protection_edit_capability_edges
+        yield from self._variable_read_edges
         yield from self._owners_edge
         yield from self._members_edge
         yield from self._can_create_repos_edge

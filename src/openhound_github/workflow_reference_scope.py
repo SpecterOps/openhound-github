@@ -4,6 +4,7 @@ from typing import Literal
 import duckdb
 
 from openhound_github.kinds import nodes as nk
+from openhound_github.variable_ids import variable_node_id_prefix
 
 
 WorkflowReferenceKind = Literal["secret", "variable"]
@@ -14,6 +15,13 @@ class WorkflowReferenceCandidate:
     scope: str
     node_id: str
     environment_name: str | None
+
+
+@dataclass(frozen=True)
+class RepositoryVariableTargets:
+    repository: frozenset[str]
+    environment: frozenset[str]
+    shared_organization: frozenset[str]
 
 
 def build_workflow_reference_scope(con: duckdb.DuckDBPyConnection, schema: str) -> None:
@@ -32,9 +40,9 @@ def build_workflow_reference_scope(con: duckdb.DuckDBPyConnection, schema: str) 
         (
             "variable",
             "variables",
-            nk.VARIABLE,
-            nk.ENVIRONMENT_VARIABLE,
-            nk.ORG_VARIABLE,
+            variable_node_id_prefix(nk.REPO_VARIABLE),
+            variable_node_id_prefix(nk.ENVIRONMENT_VARIABLE),
+            variable_node_id_prefix(nk.ORG_VARIABLE),
         ),
     ):
         repo_table = f"{schema}.repository_{plural}"

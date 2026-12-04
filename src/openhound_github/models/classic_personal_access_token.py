@@ -18,6 +18,11 @@ from openhound_github.models.organization_role_management import (
     owner_can_write_custom_org_roles,
     unexpired,
 )
+from openhound_github.models.variable_access import (
+    ORGANIZATION_VARIABLE_ROLE_PERMISSION,
+    REPOSITORY_VARIABLE_ROLE_PERMISSION,
+    variable_read_edges,
+)
 
 
 @dataclass
@@ -67,6 +72,16 @@ class GHClassicPersonalAccessTokenProperties(GHNodeProperties):
         properties=GHClassicPersonalAccessTokenProperties,
     ),
     edges=[
+        *[
+            EdgeDef(
+                start=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
+                end=kind,
+                kind=ek.CAN_READ_VARIABLE,
+                description="Classic PAT scope and owner authority allow reading an Actions variable",
+                traversable=True,
+            )
+            for kind in (nk.REPO_VARIABLE, nk.ENVIRONMENT_VARIABLE, nk.ORG_VARIABLE)
+        ],
         EdgeDef(
             start=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
             end=nk.REPOSITORY,
@@ -209,6 +224,48 @@ class ClassicPersonalAccessToken(BaseAsset):
             contents_write=True,
         )
 
+    def _variable_read_edges(self, owner_id: str | None):
+        scopes = set(self.scopes or ())
+        if (
+            self.credential_state != "active"
+            or not unexpired(self.expires_at)
+            or not owner_id
+            or not self.authorized_organizations
+            or not scopes.intersection({"repo", "admin:org"})
+        ):
+            return
+
+        access = self._lookup.repository_role_access()
+        principal = (nk.USER, owner_id)
+        org_ids = {
+            org_id
+            for login in self.authorized_organizations
+            if (org_id := access.org_id(login))
+        }
+        repositories = (
+            repository_id
+            for org_id in org_ids
+            if "repo" in scopes
+            for repository_id in access.organization_repositories(org_id)
+            if access.has_repository_permission(
+                principal, REPOSITORY_VARIABLE_ROLE_PERMISSION, repository_id
+            )
+        )
+        organizations = (
+            org_id
+            for org_id in org_ids
+            if "admin:org" in scopes
+            and access.has_organization_permission(
+                principal, ORGANIZATION_VARIABLE_ROLE_PERMISSION, org_id
+            )
+        )
+        yield from variable_read_edges(
+            self._lookup,
+            source_id=self.node_id,
+            repository_ids=repositories,
+            organization_ids=organizations,
+        )
+
     @property
     def edges(self):
         """Yield inventory relationships and capabilities bounded by owner authority."""
@@ -241,6 +298,7 @@ class ClassicPersonalAccessToken(BaseAsset):
                 )
         yield from credential_alert_edges(self._lookup, self, nk.CLASSIC_PERSONAL_ACCESS_TOKEN)
         yield from self._can_edit_protection_edges(owner_node_id)
+        yield from self._variable_read_edges(owner_node_id)
         if (
             self.credential_state != "active" or not unexpired(self.expires_at)
             or not has_custom_org_role_write(self.scopes, "classic")

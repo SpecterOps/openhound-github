@@ -115,9 +115,7 @@ graph LR
     n4 -.->|GH_CanCreateRepositories| n1
     n4 -.->|GH_CreateTeam| n1
     n4 -.->|GH_InviteMember| n1
-    n4 -.->|GH_ResolveSecretScanningAlerts| n1
     n4 -.->|GH_TransferRepository| n1
-    n4 -.->|GH_ViewSecretScanningAlerts| n1
     n1 -.->|GH_Contains| n5
     n1 -.->|GH_Contains| n4
     n1 -.->|GH_Contains| n6

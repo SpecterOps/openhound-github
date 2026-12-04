@@ -23,8 +23,15 @@ from openhound_github.models.app_permissions import split_app_permissions
 from openhound_github.models.branch_creation import branch_creation_edges
 from openhound_github.models.scope import (
     ALL_REPOSITORIES_SCOPE,
+    ORGANIZATION_VARIABLE_SCOPE_TYPE,
+    PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE,
     REPOSITORY_SCOPE_TYPE,
+    repository_creation_allowed,
     scope_node_id,
+)
+from openhound_github.models.variable_access import (
+    fine_grained_variable_grants,
+    variable_read_edges,
 )
 
 
@@ -94,6 +101,18 @@ class Account(BaseModel):
         properties=GHAppInstallationProperties,
     ),
     edges=[
+        *[
+            EdgeDef(
+                start=nk.APP_INSTALLATION,
+                end=target,
+                kind=ek.CAN_READ_VARIABLE,
+                description="Installation grants allow reading Actions variables",
+                traversable=True,
+            )
+            for target in (
+                nk.REPO_VARIABLE, nk.ENVIRONMENT_VARIABLE, nk.ORG_VARIABLE, nk.SCOPE,
+            )
+        ],
         EdgeDef(
             start=nk.APP_INSTALLATION,
             end=nk.ORGANIZATION,
@@ -106,6 +125,13 @@ class Account(BaseModel):
             end=nk.REPOSITORY,
             kind=ek.CAN_EDIT_PROTECTION,
             description="Installation grants allow editing repository branch or tag protections",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.APP_INSTALLATION,
+            end=nk.SCOPE,
+            kind=ek.CAN_EDIT_PROTECTION,
+            description="Installation grants allow editing protections across its all-repositories scope",
             traversable=True,
         ),
         EdgeDef(
@@ -359,26 +385,43 @@ class AppInstallation(BaseAsset):
 
     @property
     def _can_edit_protection_edges(self):
+        org_login = self.environment_slug
         if (
             self.target_type != "Organization"
             or self.suspended_at is not None
             or self.permissions.get("administration") != "write"
             or self.repository_selection not in {"all", "selected"}
+            or not org_login
         ):
             return
 
+        org_id = self.org_node_id
+        if not org_id:
+            return
         installation_id = self.node_id
         repositories = self._lookup.repository_role_access().repository_scope(
-            org_id=self.org_node_id,
+            org_id=org_id,
             selection=self.repository_selection,
             access_rows="app_installation_repo_access",
             principal_id=installation_id,
             id_field="installation_node_id",
             repository_field="repository_database_id",
         )
+        if not repositories:
+            return
+
+        scope_target = None
+        if self.repository_selection == "all" and self._lookup.canonical_scope_is_collected(
+            org_login, org_id, REPOSITORY_SCOPE_TYPE, ALL_REPOSITORIES_SCOPE
+        ):
+            scope_target = scope_node_id(
+                org_id, REPOSITORY_SCOPE_TYPE, ALL_REPOSITORIES_SCOPE
+            )
         contents_write = self.permissions.get("contents") == "write"
+        targets = [scope_target] if scope_target else []
         for repository_id in sorted(repositories):
-            targets = [repository_id]
+            if not scope_target:
+                targets.append(repository_id)
             if contents_write:
                 targets.extend(
                     branch_id
@@ -386,11 +429,73 @@ class AppInstallation(BaseAsset):
                         repository_id
                     )
                 )
-            for target_id in targets:
+        for target_id in targets:
+            yield Edge(
+                kind=ek.CAN_EDIT_PROTECTION,
+                start=EdgePath(value=installation_id, match_by="id"),
+                end=EdgePath(value=target_id, match_by="id"),
+                properties=EdgeProperties(traversable=True),
+            )
+
+    @property
+    def _variable_read_edges(self):
+        org_login = self.environment_slug
+        if self.target_type != "Organization" or self.suspended_at is not None or not org_login:
+            return
+        org_id = self.org_node_id
+        permissions = split_app_permissions(self.permissions)
+        grants = fine_grained_variable_grants(permissions)
+        if not org_id or not any(grants):
+            return
+
+        installation_id = self.node_id
+        repository_ids = (
+            self._lookup.repository_role_access().repository_scope(
+                org_id=org_id,
+                selection=self.repository_selection,
+                access_rows="app_installation_repo_access",
+                principal_id=installation_id,
+                id_field="installation_node_id",
+                repository_field="repository_database_id",
+            )
+            if grants.repository or grants.environment
+            else ()
+        )
+        yield from variable_read_edges(
+            self._lookup,
+            source_id=installation_id,
+            repository_ids=repository_ids,
+            organization_ids=(org_id,) if grants.organization else (),
+            include_repository_scope=grants.repository,
+            include_environment_scope=grants.environment,
+        )
+
+        if not (
+            grants.repository
+            and self.repository_selection == "all"
+            and {"administration:write", "repository_creation:write"}.intersection(
+                permissions["permissions_repository"]
+            )
+        ):
+            return
+        creation_flags = self._lookup.members_can_create_repository(org_login)
+        for scope in (ALL_REPOSITORIES_SCOPE, PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE):
+            if (
+                repository_creation_allowed(scope, creation_flags)
+                and self._lookup.canonical_scope_is_collected(
+                    org_login, org_id, ORGANIZATION_VARIABLE_SCOPE_TYPE, scope
+                )
+                and self._lookup.canonical_scope_has_targets(
+                    org_login, ORGANIZATION_VARIABLE_SCOPE_TYPE, scope
+                )
+            ):
                 yield Edge(
-                    kind=ek.CAN_EDIT_PROTECTION,
+                    kind=ek.CAN_READ_VARIABLE,
                     start=EdgePath(value=installation_id, match_by="id"),
-                    end=EdgePath(value=target_id, match_by="id"),
+                    end=EdgePath(
+                        value=scope_node_id(org_id, ORGANIZATION_VARIABLE_SCOPE_TYPE, scope),
+                        match_by="id",
+                    ),
                     properties=EdgeProperties(traversable=True),
                 )
 
@@ -420,6 +525,7 @@ class AppInstallation(BaseAsset):
         yield from self._can_access_edges
         yield from self._can_create_branch_edges
         yield from self._can_edit_protection_edges
+        yield from self._variable_read_edges
 
 
 @dataclass

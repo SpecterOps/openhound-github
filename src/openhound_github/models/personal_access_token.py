@@ -22,6 +22,12 @@ from openhound_github.models.organization_role_management import (
     owner_can_write_custom_org_roles,
     unexpired,
 )
+from openhound_github.models.variable_access import (
+    ORGANIZATION_VARIABLE_ROLE_PERMISSION,
+    REPOSITORY_VARIABLE_ROLE_PERMISSION,
+    fine_grained_variable_grants,
+    variable_read_edges,
+)
 
 
 class Permissions(BaseModel):
@@ -90,6 +96,16 @@ class GHPersonalAccessTokenProperties(GHNodeProperties):
         properties=GHPersonalAccessTokenProperties,
     ),
     edges=[
+        *[
+            EdgeDef(
+                start=nk.PERSONAL_ACCESS_TOKEN,
+                end=kind,
+                kind=ek.CAN_READ_VARIABLE,
+                description="Fine-grained PAT grant and owner authority allow reading an Actions variable",
+                traversable=True,
+            )
+            for kind in (nk.REPO_VARIABLE, nk.ENVIRONMENT_VARIABLE, nk.ORG_VARIABLE)
+        ],
         EdgeDef(
             start=nk.PERSONAL_ACCESS_TOKEN,
             end=nk.ORGANIZATION,
@@ -343,6 +359,54 @@ class PersonalAccessToken(BaseAsset):
         )
 
     @property
+    def _variable_read_edges(self):
+        owner_id = self.owner.node_id
+        if (
+            self.token_expired
+            or not unexpired(self.expires_at, self.token_expires_at)
+            or not owner_id
+        ):
+            return
+        grants = fine_grained_variable_grants(
+            split_permission_groups(self.permissions.model_dump())
+        )
+        org_id = self.org_node_id
+        if not org_id or not any(grants):
+            return
+
+        access = self._lookup.repository_role_access()
+        principal = (nk.USER, owner_id)
+        repository_ids = (
+            access.repository_scope(
+                org_id=org_id,
+                selection=self.repository_selection,
+                access_rows="pat_repo_access",
+                principal_id=self.id,
+                id_field="pat_id",
+                repository_field="node_id",
+            )
+            if grants.repository or grants.environment
+            else ()
+        )
+        can_read_organization = grants.organization and access.has_organization_permission(
+            principal, ORGANIZATION_VARIABLE_ROLE_PERMISSION, org_id
+        )
+        yield from variable_read_edges(
+            self._lookup,
+            source_id=self.node_id,
+            repository_ids=(
+                repo_id
+                for repo_id in repository_ids
+                if access.has_repository_permission(
+                    principal, REPOSITORY_VARIABLE_ROLE_PERMISSION, repo_id
+                )
+            ),
+            organization_ids=(org_id,) if can_read_organization else (),
+            include_repository_scope=grants.repository,
+            include_environment_scope=grants.environment,
+        )
+
+    @property
     def edges(self):
         if self.node_id is None:
             return
@@ -362,5 +426,6 @@ class PersonalAccessToken(BaseAsset):
         yield from self._owner_edge
         yield from self._can_create_branch_edges
         yield from self._can_edit_protection_edges
+        yield from self._variable_read_edges
         yield from self._custom_org_role_write_edges
         yield from credential_alert_edges(self._lookup, self, nk.PERSONAL_ACCESS_TOKEN)

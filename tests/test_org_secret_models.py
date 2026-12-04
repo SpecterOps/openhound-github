@@ -53,7 +53,7 @@ def _secret_scope(
 def test_all_secret_scope_requires_an_actual_member_creation_capability() -> None:
     scope = _secret_scope(ALL_REPOSITORIES_SCOPE, (False, False, False, False))
 
-    edges = list(scope._can_read_secret_edges)
+    edges = list(scope._repository_creation_read_edges)
 
     assert [edge.start.value for edge in edges] == [org_role_id("owners")]
     assert edges[0].end.value == scope.node_id
@@ -64,7 +64,7 @@ def test_all_secret_scope_requires_an_actual_member_creation_capability() -> Non
 def test_all_secret_scope_allows_any_repository_creation_capability() -> None:
     scope = _secret_scope(ALL_REPOSITORIES_SCOPE, (True, False, False, False))
 
-    edges = list(scope._can_read_secret_edges)
+    edges = list(scope._repository_creation_read_edges)
 
     assert [edge.start.value for edge in edges] == [org_role_id("owners"), org_role_id("members")]
     assert "GH_CanCreateRepositories" in edges[1].properties.query_composition
@@ -78,7 +78,7 @@ def test_private_secret_scope_only_allows_private_or_internal_creation() -> None
         PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE, (True, True, False, False)
     )
 
-    edges = list(scope._can_read_secret_edges)
+    edges = list(scope._repository_creation_read_edges)
 
     assert [edge.start.value for edge in edges] == [org_role_id("owners")]
     query = edges[0].properties.query_composition
@@ -93,7 +93,7 @@ def test_private_secret_scope_allows_internal_repository_creation() -> None:
         PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE, (False, False, True, False)
     )
 
-    edges = list(scope._can_read_secret_edges)
+    edges = list(scope._repository_creation_read_edges)
 
     assert [edge.start.value for edge in edges] == [org_role_id("owners"), org_role_id("members")]
 
@@ -101,7 +101,7 @@ def test_private_secret_scope_allows_internal_repository_creation() -> None:
 def test_empty_secret_scope_does_not_emit_latent_read_edges() -> None:
     scope = _secret_scope(ALL_REPOSITORIES_SCOPE, (True, True, True, True), 0)
 
-    assert list(scope._can_read_secret_edges) == []
+    assert list(scope._repository_creation_read_edges) == []
 
 
 def test_canonical_secret_visibility_uses_target_scope_without_repository_fanout() -> None:

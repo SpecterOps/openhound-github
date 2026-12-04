@@ -14,6 +14,8 @@ Enterprise collection includes the authenticating collector app's installation, 
 
 Active organization installations with granted `contents:write` receive traversable GH_CanCreateBranch paths to eligible repositories. All-repository access uses the organization's branch-creation scope; selected access and App-specific allowances use direct edges. These computed capabilities remain separate from non-traversable GH_CanAccess relationships.
 
+Active installations with `administration:write` can edit repository protections. All-repository grants use a traversable `GH_CanEditProtection` edge to the organization's collected `repository/all` scope. A protected-branch edge is direct and also requires `contents:write` and a resolved protection rule.
+
 Unsuspended organization installations granted
 `organization_custom_org_roles:write` in `permissions_organization` receive
 GH_WriteOrganizationCustomOrgRole to their target organization.
@@ -67,6 +69,7 @@ graph LR
     n1 -.->|GH_CanAccess| n3
     n1 -->|GH_CanCreateBranch| n2
     n1 -->|GH_CanCreateBranch| n3
+    n1 -->|GH_CanEditProtection| n3
     n4 -.->|GH_Contains| n1
     n5["GH_Enterprise"]
     n5 -.->|GH_Contains| n1
