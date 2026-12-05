@@ -13,6 +13,7 @@ from openhound_github.main import app
 from openhound_github.models.environment_branch_policy import (
     matches_environment_branch_policy,
 )
+from openhound_github.models.repository_role_access import ADMIN_REPO
 
 
 class DeploymentBranchPolicy(BaseModel):
@@ -113,13 +114,16 @@ class GHEnvironmentProperties(GHNodeProperties):
             description="Repository contains environment",
             traversable=False,
         ),
-        EdgeDef(
-            start=nk.REPO_ROLE,
-            end=nk.ENVIRONMENT,
-            kind=ek.CAN_EDIT_ENVIRONMENT,
-            description="Repository admin role can edit environment configuration",
-            traversable=True,
-        ),
+        *[
+            EdgeDef(
+                start=kind,
+                end=nk.ENVIRONMENT,
+                kind=ek.CAN_EDIT_ENVIRONMENT,
+                description="Role can edit environment configuration through a repository administration grant",
+                traversable=True,
+            )
+            for kind in (nk.REPO_ROLE, nk.ORG_ROLE)
+        ],
         EdgeDef(
             start=nk.REPOSITORY,
             end=nk.ENVIRONMENT,
@@ -505,15 +509,16 @@ class Environment(BaseAsset):
             properties=EdgeProperties(traversable=False),
         )
 
-        yield Edge(
-            kind=ek.CAN_EDIT_ENVIRONMENT,
-            start=EdgePath(
-                value=self._lookup.repo_role_node_id(self.repository_node_id, "admin"),
-                match_by="id",
-            ),
-            end=EdgePath(value=self.node_id, match_by="id"),
-            properties=EdgeProperties(traversable=True),
+        role_grants = self._lookup.repository_role_access().direct_repository_permission_grants(
+            ADMIN_REPO
         )
+        for role_id in role_grants.get(self.repository_node_id, ()):
+            yield Edge(
+                kind=ek.CAN_EDIT_ENVIRONMENT,
+                start=EdgePath(value=role_id, match_by="id"),
+                end=EdgePath(value=self.node_id, match_by="id"),
+                properties=EdgeProperties(traversable=True),
+            )
 
         if self.source_deployment_edges_allowed and not self.has_custom_branch_policies and not (
             self.deployment_branch_policy

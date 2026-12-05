@@ -141,6 +141,13 @@ class Account(BaseModel):
             description="Installation grants allow editing the branch protection rule and writing repository contents",
             traversable=True,
         ),
+        EdgeDef(
+            start=nk.APP_INSTALLATION,
+            end=nk.ENVIRONMENT,
+            kind=ek.CAN_EDIT_ENVIRONMENT,
+            description="Installation grants allow editing environment configuration",
+            traversable=True,
+        ),
         *[
             EdgeDef(
                 start=nk.APP_INSTALLATION,
@@ -384,7 +391,7 @@ class AppInstallation(BaseAsset):
         )
 
     @property
-    def _can_edit_protection_edges(self):
+    def _repository_administration_edges(self):
         org_login = self.environment_slug
         if (
             self.target_type != "Organization"
@@ -419,7 +426,8 @@ class AppInstallation(BaseAsset):
             )
         contents_write = self.permissions.get("contents") == "write"
         targets = [scope_target] if scope_target else []
-        for repository_id in sorted(repositories):
+        repository_ids = sorted(repositories)
+        for repository_id in repository_ids:
             if not scope_target:
                 targets.append(repository_id)
             if contents_write:
@@ -436,6 +444,16 @@ class AppInstallation(BaseAsset):
                 end=EdgePath(value=target_id, match_by="id"),
                 properties=EdgeProperties(traversable=True),
             )
+
+        environments = self._lookup.environment_node_ids_by_repository()
+        for repository_id in repository_ids:
+            for environment_id in environments.get(repository_id, ()):
+                yield Edge(
+                    kind=ek.CAN_EDIT_ENVIRONMENT,
+                    start=EdgePath(value=installation_id, match_by="id"),
+                    end=EdgePath(value=environment_id, match_by="id"),
+                    properties=EdgeProperties(traversable=True),
+                )
 
     @property
     def _variable_read_edges(self):
@@ -524,7 +542,7 @@ class AppInstallation(BaseAsset):
         )
         yield from self._can_access_edges
         yield from self._can_create_branch_edges
-        yield from self._can_edit_protection_edges
+        yield from self._repository_administration_edges
         yield from self._variable_read_edges
 
 

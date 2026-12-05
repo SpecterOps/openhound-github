@@ -1,10 +1,16 @@
-from role_id_helpers import configure_role_ids, repo_role_id
 from unittest.mock import MagicMock
 
+import duckdb
+from role_id_helpers import configure_role_ids, repo_role_id
+
 from openhound_github.kinds import edges as ek
+from openhound_github.kinds import nodes as nk
+from openhound_github.lookup import GithubLookup
 from openhound_github.models.environment import DeploymentBranchPolicy
 from openhound_github.models.environment import Environment
 from openhound_github.models.environment_branch_policy import EnvironmentBranchPolicy
+from openhound_github.models.repository_role_access import ADMIN_REPO
+from openhound_github.role_ids import role_node_id
 
 def _make_environment() -> Environment:
     env = Environment(
@@ -135,6 +141,48 @@ def _make_unrestricted_environment() -> Environment:
 
 def _deploy_edges(env: Environment):
     return [edge for edge in env.edges if edge.kind == ek.CAN_DEPLOY_TO_ENVIRONMENT]
+
+
+def test_environment_edit_edges_use_direct_repository_admin_grants() -> None:
+    env = _make_environment()
+    with duckdb.connect(":memory:") as con:
+        con.execute("""
+            CREATE SCHEMA github;
+            CREATE TABLE github.organizations AS SELECT * FROM (VALUES
+                ('O_123', 'github', 10), ('O_OTHER', 'other', 20)
+            ) AS t(node_id, login, database_id);
+            CREATE TABLE github.repositories AS SELECT * FROM (VALUES
+                ('R_123', 'github', 1), ('R_456', 'github', 2), ('R_OTHER', 'other', 3)
+            ) AS t(node_id, org_login, database_id);
+            CREATE TABLE github.repo_roles AS SELECT * FROM (VALUES
+                (1, 'admin', 'default', NULL, 'github', 'R_123', '[]'::JSON),
+                (41, 'delegate', 'custom', 'admin', 'github', 'R_123', '[]'::JSON),
+                (42, 'writer', 'custom', 'none', 'github', 'R_123', '["write_repo_contents"]'::JSON),
+                (2, 'admin', 'default', NULL, 'github', 'R_456', '[]'::JSON),
+                (3, 'admin', 'default', NULL, 'other', 'R_OTHER', '[]'::JSON)
+            ) AS t(id, name, type, base_role, org_login, repository_node_id, permissions);
+            CREATE TABLE github.org_roles AS SELECT * FROM (VALUES
+                (51, 'organization editor', 'custom', 'github', 'O_123', '["admin_repo"]'::JSON),
+                (52, 'organization editor', 'custom', 'other', 'O_OTHER', '["admin_repo"]'::JSON)
+            ) AS t(id, name, type, org_login, org_node_id, permissions);
+        """)
+        access = GithubLookup(con).repository_role_access()
+        env._lookup.repository_role_access.return_value = access
+        delegate = role_node_id("repository", 1, 41, builtin=False)
+        assert access.has_repository_permission((nk.REPO_ROLE, delegate), ADMIN_REPO, "R_123")
+        edges = [edge for edge in env.edges if edge.kind == ek.CAN_EDIT_ENVIRONMENT]
+
+    assert {edge.start.value for edge in edges} == {
+        role_node_id("repository", 1, "admin", builtin=True),
+        role_node_id("organization", 10, 51, builtin=False),
+    }
+    assert len(edges) == 2
+    assert all(
+        edge.start.match_by == edge.end.match_by == "id"
+        and edge.end.value == env.node_id
+        and edge.properties.traversable
+        for edge in edges
+    )
 
 
 def test_environment_node_surfaces_protection_rule_properties() -> None:

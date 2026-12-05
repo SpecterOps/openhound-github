@@ -475,6 +475,67 @@ def test_fine_grained_pat_protection_edits_require_both_token_and_owner_grants(
 
 
 @pytest.mark.parametrize(
+    ("selection", "grant_repositories", "overrides", "expected"),
+    [
+        ("all", [], {}, {"ENV_ADMIN"}),
+        ("selected", ["R_1", "R_2", "R_3"], {}, {"ENV_ADMIN"}),
+        ("subset", ["R_1"], {}, {"ENV_ADMIN"}),
+        ("selected", ["R_2", "R_3"], {}, set()),
+        ("selected", [], {}, set()),
+        ("all", [], {"permissions": {"repository": {"administration": "read"}}}, set()),
+        ("all", [], {"permissions": {"repository": {"contents": "write"}}}, set()),
+        ("all", [], {"token_expired": True}, set()),
+        ("all", [], {"expires_at": NOW - timedelta(days=1)}, set()),
+        ("all", [], {"token_expires_at": NOW - timedelta(days=1)}, set()),
+        ("all", [], {"owner": dict(id=3, node_id="U_3", login="reader", type="User")}, set()),
+    ],
+)
+def test_fine_grained_pat_environment_edits_require_token_and_owner_grants(
+    lookup, selection, grant_repositories, overrides, expected
+):
+    lookup.client.execute("""
+        INSERT INTO github.repo_roles
+            (id, name, type, permissions, repository_node_id, org_login)
+            VALUES (79, 'environment_editor', 'custom', '["admin_repo"]', 'R_1', 'Acme'),
+                   (80, 'environment_delegate', 'custom', '[]', 'R_1', 'Acme'),
+                   (81, 'protection_editor', 'custom', '["edit_repo_protections"]', 'R_2', 'Acme');
+        UPDATE github.repo_roles SET base_role = 'environment_editor' WHERE name = 'environment_delegate';
+        INSERT INTO github.repo_role_assignments
+            (node_id, assignee_type, repo_node_id, role_name)
+            VALUES ('U_4', 'user', 'R_1', 'environment_delegate'),
+                   ('U_4', 'user', 'R_2', 'protection_editor'),
+                   ('U_4', 'user', 'R_3', 'admin');
+        CREATE TABLE github.environments (node_id VARCHAR, repository_node_id VARCHAR);
+        INSERT INTO github.environments VALUES
+            ('ENV_ADMIN', 'R_1'), ('ENV_PROTECTION_ONLY', 'R_2'), ('ENV_OTHER', 'R_3');
+    """)
+    for repository_id in grant_repositories:
+        insert(
+            lookup.client,
+            "pat_repo_access",
+            dict(pat_id=10, node_id=repository_id, org_login="ACME"),
+        )
+    settings = {
+        "repository_selection": selection,
+        "permissions": {"repository": {"administration": "write"}},
+        "owner": dict(id=4, node_id="U_4", login="editor", type="User"),
+        **overrides,
+    }
+    item = credential(lookup, **settings)
+
+    edits = [edge for edge in item.edges if edge.kind == ek.CAN_EDIT_ENVIRONMENT]
+
+    assert {edge.end.value for edge in edits} == expected
+    assert len(edits) == len(expected)
+    assert all(
+        edge.start.match_by == edge.end.match_by == "id"
+        and edge.start.value == item.node_id
+        and edge.properties.traversable
+        for edge in edits
+    )
+
+
+@pytest.mark.parametrize(
     ("contents_grant", "owner_role", "expected"),
     [
         ("write", "inherited", {"R_1", "B_PROTECTED"}),
@@ -609,6 +670,59 @@ def test_classic_public_repo_protection_edge_requires_positive_public_evidence(
     assert {
         edge.end.value for edge in item.edges if edge.kind == ek.CAN_EDIT_PROTECTION
     } == expected
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, {"ENV_PRIVATE", "ENV_PUBLIC", "ENV_INTERNAL"}),
+        ({"scopes": ["public_repo"]}, {"ENV_PUBLIC"}),
+        ({"scopes": ["repo", "public_repo"]}, {"ENV_PRIVATE", "ENV_PUBLIC", "ENV_INTERNAL"}),
+        ({"scopes": ["security_events"]}, set()),
+        ({"owner_id": 3}, set()),
+        ({"owner_id": 999}, set()),
+        ({"authorized_organizations": ["Other"]}, {"ENV_OTHER"}),
+        ({"authorized_organizations": [], "enterprise_authorized": True}, set()),
+        ({"authorized_organizations": ["Acme", "ACME"]}, {"ENV_PRIVATE", "ENV_PUBLIC", "ENV_INTERNAL"}),
+        ({"credential_state": "revoked"}, set()),
+        ({"expires_at": NOW - timedelta(days=1)}, set()),
+    ],
+)
+def test_classic_pat_environment_edits_require_scope_and_owner_authority(
+    lookup, overrides, expected
+):
+    lookup.client.execute("""
+        INSERT INTO github.repositories (node_id, database_id, org_login, visibility)
+            VALUES ('R_4', 4, 'Acme', 'internal');
+        INSERT INTO github.repo_roles
+            (id, name, type, permissions, repository_node_id, org_login)
+            VALUES (79, 'environment_editor', 'custom', '["admin_repo"]', 'R_2', 'Acme'),
+                   (80, 'writer', 'custom', '["write_repo_contents"]', 'R_2', 'Acme'),
+                   (1, 'admin', 'default', '[]', 'R_4', 'Acme');
+        INSERT INTO github.repo_role_assignments
+            (node_id, assignee_type, repo_node_id, role_name)
+            VALUES ('U_4', 'user', 'R_1', 'inherited'),
+                   ('U_4', 'user', 'R_2', 'environment_editor'),
+                   ('U_4', 'user', 'R_3', 'admin'),
+                   ('U_4', 'user', 'R_4', 'admin'),
+                   ('U_3', 'user', 'R_2', 'writer');
+        CREATE TABLE github.environments (node_id VARCHAR, repository_node_id VARCHAR);
+        INSERT INTO github.environments VALUES
+            ('ENV_PRIVATE', 'R_1'), ('ENV_PUBLIC', 'R_2'), ('ENV_PUBLIC', 'R_2'),
+            ('ENV_INTERNAL', 'R_4'), ('ENV_OTHER', 'R_3'), (NULL, 'R_2');
+    """)
+    item = credential(lookup, "classic", **{"scopes": ["repo"], "owner_id": 4, **overrides})
+
+    edits = [edge for edge in item.edges if edge.kind == ek.CAN_EDIT_ENVIRONMENT]
+
+    assert {edge.end.value for edge in edits} == expected
+    assert len(edits) == len(expected)
+    assert all(
+        edge.start.match_by == edge.end.match_by == "id"
+        and edge.start.value == item.node_id
+        and edge.properties.traversable
+        for edge in edits
+    )
 
 
 def edges(item):

@@ -1,4 +1,4 @@
-"""Repository scope and protection capabilities shared by PAT models."""
+"""Repository scope and administration capabilities shared by PAT models."""
 
 from collections.abc import Iterable
 
@@ -7,7 +7,7 @@ from openhound.core.models.entries_dataclass import Edge, EdgePath, EdgeProperti
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.lookup import GithubLookup
-from openhound_github.models.repository_role_access import EDIT_REPO_PROTECTIONS
+from openhound_github.models.repository_role_access import ADMIN_REPO, EDIT_REPO_PROTECTIONS
 from openhound_github.models.scope import (
     ALL_REPOSITORIES_SCOPE,
     REPOSITORY_SCOPE_TYPE,
@@ -80,3 +80,27 @@ def pat_protection_edit_edges(
                 end=EdgePath(value=target_id, match_by="id"),
                 properties=EdgeProperties(traversable=True),
             )
+
+
+def pat_environment_edit_edges(
+    lookup: GithubLookup,
+    *,
+    token_id: str,
+    owner_id: str,
+    repositories: Iterable[str],
+):
+    """Require the PAT owner's effective admin grant on each covered repository."""
+    access = lookup.repository_role_access()
+    environments = lookup.environment_node_ids_by_repository()
+    owner = (nk.USER, owner_id)
+    for repository_id in sorted(repositories):
+        if (targets := environments.get(repository_id)) and access.has_repository_permission(
+            owner, ADMIN_REPO, repository_id
+        ):
+            for environment_id in targets:
+                yield Edge(
+                    kind=ek.CAN_EDIT_ENVIRONMENT,
+                    start=EdgePath(value=token_id, match_by="id"),
+                    end=EdgePath(value=environment_id, match_by="id"),
+                    properties=EdgeProperties(traversable=True),
+                )

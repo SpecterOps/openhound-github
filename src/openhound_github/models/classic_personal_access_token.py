@@ -10,7 +10,10 @@ from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
-from openhound_github.models.pat_access import pat_protection_edit_edges
+from openhound_github.models.pat_access import (
+    pat_environment_edit_edges,
+    pat_protection_edit_edges,
+)
 from openhound_github.models.secret_scanning_access import credential_alert_edges
 from openhound_github.models.organization_role_management import (
     custom_org_role_write_edges,
@@ -94,6 +97,13 @@ class GHClassicPersonalAccessTokenProperties(GHNodeProperties):
             end=nk.BRANCH,
             kind=ek.CAN_EDIT_PROTECTION,
             description="Classic PAT scope and owner authority allow editing branch protections and writing repository contents",
+            traversable=True,
+        ),
+        EdgeDef(
+            start=nk.CLASSIC_PERSONAL_ACCESS_TOKEN,
+            end=nk.ENVIRONMENT,
+            kind=ek.CAN_EDIT_ENVIRONMENT,
+            description="Classic PAT scope and owner authority allow editing environment configuration",
             traversable=True,
         ),
         EdgeDef(
@@ -182,16 +192,15 @@ class ClassicPersonalAccessToken(BaseAsset):
             ),
         )
 
-    def _can_edit_protection_edges(self, owner_id: str | None):
+    def _authorized_repository_ids(self) -> set[str]:
         scopes = set(self.scopes or ())
         if (
             self.credential_state != "active"
             or not unexpired(self.expires_at)
-            or not owner_id
             or not self.authorized_organizations
             or not scopes.intersection({"repo", "public_repo"})
         ):
-            return
+            return set()
 
         access = self._lookup.repository_role_access()
         org_ids = {
@@ -216,13 +225,7 @@ class ClassicPersonalAccessToken(BaseAsset):
                     public_repositories.add(repository_id)
             repositories = public_repositories
 
-        yield from pat_protection_edit_edges(
-            self._lookup,
-            token_id=self.node_id,
-            owner_id=owner_id,
-            repositories=repositories,
-            contents_write=True,
-        )
+        return repositories
 
     def _variable_read_edges(self, owner_id: str | None):
         scopes = set(self.scopes or ())
@@ -297,7 +300,20 @@ class ClassicPersonalAccessToken(BaseAsset):
                     properties=EdgeProperties(traversable=False),
                 )
         yield from credential_alert_edges(self._lookup, self, nk.CLASSIC_PERSONAL_ACCESS_TOKEN)
-        yield from self._can_edit_protection_edges(owner_node_id)
+        if owner_node_id and (repositories := self._authorized_repository_ids()):
+            yield from pat_protection_edit_edges(
+                self._lookup,
+                token_id=self.node_id,
+                owner_id=owner_node_id,
+                repositories=repositories,
+                contents_write=True,
+            )
+            yield from pat_environment_edit_edges(
+                self._lookup,
+                token_id=self.node_id,
+                owner_id=owner_node_id,
+                repositories=repositories,
+            )
         yield from self._variable_read_edges(owner_node_id)
         if (
             self.credential_state != "active" or not unexpired(self.expires_at)
