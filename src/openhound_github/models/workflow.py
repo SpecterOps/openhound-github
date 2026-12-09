@@ -1,10 +1,11 @@
 import base64
 import fnmatch
+import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from functools import cached_property
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import yaml  # type: ignore[import-untyped]
 from dlt.common.libs.pydantic import DltConfig
@@ -18,13 +19,23 @@ from openhound.core.models.entries_dataclass import (  # type: ignore[import-unt
     EdgePath,
     EdgeProperties,
 )
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+)
 
 from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
 from openhound_github.main import app
 from openhound_github.models.permissions import normalize_permission_declaration
+
+logger = logging.getLogger(__name__)
 
 
 class GithubActionsLoader(yaml.SafeLoader):
@@ -47,6 +58,23 @@ PINNED_REF_RE = re.compile(r"^[0-9a-f]{40}$")
 TEMPLATE_RE = re.compile(r"\$\{\{\s*[^}]+?\s*\}\}")
 
 
+def normalize_action_string_mapping(value: Any) -> dict[str, Any]:
+    """Convert YAML scalars in action inputs and environment values to strings."""
+    if not isinstance(value, dict):
+        return {}
+
+    values = {}
+    for key, item in value.items():
+        if item is None:
+            item = ""
+        elif isinstance(item, bool):
+            item = str(item).lower()
+        elif isinstance(item, (int, float, date)):
+            item = str(item)
+        values[str(key)] = item
+    return values
+
+
 class WorkflowStepDefinition(BaseModel):
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
@@ -58,8 +86,8 @@ class WorkflowStepDefinition(BaseModel):
 
     @field_validator("with_", "env", mode="before")
     @classmethod
-    def dict_or_empty(cls, value: Any) -> dict[str, Any]:
-        return value if isinstance(value, dict) else {}
+    def normalize_inputs(cls, value: Any) -> dict[str, Any]:
+        return normalize_action_string_mapping(value)
 
     @property
     def display_name(self) -> str | None:
@@ -85,7 +113,12 @@ class Container(BaseModel):
     image: str
     credentials: dict[str, str] | None = None
     env: dict[str, str] | None = None
-    ports: list[int] | None = None
+    ports: list[int | str] | None = None
+
+    @field_validator("credentials", "env", mode="before")
+    @classmethod
+    def normalize_container_values(cls, value: Any) -> dict[str, Any] | None:
+        return normalize_action_string_mapping(value) if value is not None else None
 
     def __str__(self) -> str:
         return self.image
@@ -263,8 +296,9 @@ class WorkflowJobDefinition(BaseModel):
     permissions: str | dict[str, str] | None = None
     uses: str | None = None
     container: str | Container | None = None
+    with_: dict[str, Any] = Field(default_factory=dict, alias="with")
     env: dict[str, str] = Field(default_factory=dict)
-    secrets: dict[str, str] = Field(default_factory=dict)
+    secrets: dict[str, str] | Literal["inherit"] = Field(default_factory=dict)
     steps: list[WorkflowStepDefinition] = Field(default_factory=list)
 
     # This may seem strange, but the GitHub yaml format accepts empty values for keys
@@ -272,12 +306,21 @@ class WorkflowJobDefinition(BaseModel):
     # for both env and secrets
     @field_validator("env", "secrets", mode="before")
     @classmethod
-    def dict_or_empty(cls, value: Any) -> dict[str, str]:
+    def normalize_job_values(
+        cls, value: Any, info: ValidationInfo
+    ) -> dict[str, str] | Literal["inherit"]:
+        if info.field_name == "secrets" and value == "inherit":
+            return "inherit"
         return (
             {f"{str(key)}": f"{str(value)}" for key, value in value.items()}
             if isinstance(value, dict)
             else {}
         )
+
+    @field_validator("with_", mode="before")
+    @classmethod
+    def valid_reusable_inputs(cls, value: Any) -> dict[str, Any]:
+        return value if isinstance(value, dict) else {}
 
     @field_validator("steps", mode="before")
     @classmethod
@@ -506,12 +549,32 @@ class Workflow(BaseAsset):
         try:
             decoded = base64.b64decode(self.contents)
             parsed = yaml.load(decoded, Loader=GithubActionsLoader)
-            if not isinstance(parsed, dict):
-                return None
-
             return WorkflowDocument.model_validate(parsed)
-        except Exception:
-            return None
+        except ValidationError as exc:
+            issues = [
+                (error["loc"], error["type"])
+                for error in exc.errors(
+                    include_url=False, include_context=False, include_input=False
+                )
+            ]
+        except yaml.YAMLError as exc:
+            mark = getattr(exc, "problem_mark", None)
+            issues = (
+                f"{type(exc).__name__} at line {mark.line + 1}, column {mark.column + 1}"
+                if mark is not None
+                else type(exc).__name__
+            )
+        except Exception as exc:
+            issues = type(exc).__name__
+
+        logger.warning(
+            "Could not parse workflow %s in %s/%s: %s",
+            self.path,
+            self.org_login,
+            self.repository_name,
+            issues,
+        )
+        return None
 
     @property
     def trigger_events(self) -> list[str] | None:
@@ -676,12 +739,19 @@ class Workflow(BaseAsset):
             runs_on_selector = job.runs_on_selector
             secret_refs = []
             variable_refs = []
-            secret_refs.extend(
-                mapping_references(SECRET_REFERENCE_RE, job.secrets, "secrets")
-            )
+            if isinstance(job.secrets, dict):
+                secret_refs.extend(
+                    mapping_references(SECRET_REFERENCE_RE, job.secrets, "secrets")
+                )
+                variable_refs.extend(
+                    mapping_references(VARIABLE_REFERENCE_RE, job.secrets, "secrets")
+                )
             secret_refs.extend(mapping_references(SECRET_REFERENCE_RE, job.env, "env"))
             variable_refs.extend(
                 mapping_references(VARIABLE_REFERENCE_RE, job.env, "env")
+            )
+            variable_refs.extend(
+                mapping_references(VARIABLE_REFERENCE_RE, job.with_, "with")
             )
 
             rows.append(
