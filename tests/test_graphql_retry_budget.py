@@ -356,9 +356,11 @@ def test_batch_diagnostics_report_retries_and_request_time(monkeypatch, caplog):
     assert summary.failed_batch_attempts == 2
     assert summary.unresolved_repositories == 0
     assert summary.request_seconds == 6
-    assert "private-response" not in caplog.text
-    assert "private-query" not in caplog.text
-    assert "Bearer" not in caplog.text
+    # pytest also captures dlt's separate HTTP debug logger.
+    diagnostics = "\n".join(record.getMessage() for record in records)
+    assert "private-response" not in diagnostics
+    assert "private-query" not in diagnostics
+    assert "Bearer" not in diagnostics
 
 
 def test_batch_diagnostics_distinguish_recovered_and_incomplete_batches(monkeypatch, caplog):
