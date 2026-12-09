@@ -551,6 +551,7 @@ def ensure_app_installation_input_tables(
             "org_login": "VARCHAR",
         },
         "repositories": {
+            "id": "BIGINT",
             "node_id": "VARCHAR",
             "database_id": "BIGINT",
             "org_login": "VARCHAR",

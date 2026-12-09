@@ -218,9 +218,14 @@ class RepositoryRoleAccess:
                     )[0],
                 )
             try:
+                parent_id = parent["database_id"]
+                if kind == nk.REPO_ROLE and parent_id is None:
+                    parent_id = self.lookup.role_parent_database_id(
+                        "repository", row["repository_node_id"]
+                    )
                 node_id = role_node_id(
                     "organization" if kind == nk.ORG_ROLE else "repository",
-                    int(parent["database_id"]),
+                    int(parent_id),
                     row["name"] if builtin else int(row["id"]),
                     builtin=builtin,
                 )

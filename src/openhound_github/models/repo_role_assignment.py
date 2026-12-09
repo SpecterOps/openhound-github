@@ -1,10 +1,15 @@
+import logging
+
 from openhound.core.asset import BaseAsset, EdgeDef
 from openhound.core.models.entries_dataclass import Edge, EdgePath, EdgeProperties
 from pydantic import Field
 
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
+from openhound_github.lookup import RepositoryRoleParentUnavailable
 from openhound_github.main import app
+
+logger = logging.getLogger(__name__)
 
 TEAM_PERMISSION_MAP: dict[str, str] = {
     "admin": "admin",
@@ -145,9 +150,19 @@ class RepoRoleAssignment(BaseAsset):
 
     @property
     def edges(self):
-        # TODO: CHeck if edge goes actor → role node (not actor → repo).
         """Yield repository-role and branch-access edges from the resolved actor."""
         if self.role_name:
+            try:
+                self._lookup.role_parent_database_id("repository", self.repo_node_id)
+            except RepositoryRoleParentUnavailable as exc:
+                logger.warning(
+                    "Skipping repository role assignment for organization %s, repository %s, role %s: %s",
+                    self.org_login,
+                    self.repo_node_id,
+                    self.role_name,
+                    exc,
+                )
+                return
             role_node_id = self._lookup.repo_role_node_id(self.repo_node_id, self.role_name)
             if role_node_id:
                 yield Edge(

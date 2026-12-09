@@ -30,6 +30,10 @@ def _validate_schema_identifier(schema: str) -> str:
     return schema
 
 
+class RepositoryRoleParentUnavailable(ValueError):
+    """A collected repository role has no usable parent repository ID."""
+
+
 class GithubLookup(LookupManager):
     def __init__(self, client: DuckDBPyConnection, schema: str = "github"):
         validated_schema = _validate_schema_identifier(schema)
@@ -53,8 +57,28 @@ class GithubLookup(LookupManager):
 
     @lru_cache
     def role_parent_database_id(self, kind: str, parent_node_id: str) -> int:
+        if kind == "repository":
+            row = self.client.execute(
+                f"SELECT database_id FROM {self.schema}.repositories WHERE node_id = ?",
+                [parent_node_id],
+            ).fetchone()
+            if row is None:
+                raise RepositoryRoleParentUnavailable(
+                    f"Repository {parent_node_id!r} not found in collected inventory"
+                )
+            if row[0] is None:
+                # Older collections can retain the original REST id only.
+                row = self.client.execute(
+                    f"SELECT id FROM {self.schema}.repositories WHERE node_id = ?",
+                    [parent_node_id],
+                ).fetchone()
+            if row is None or type(row[0]) is not int or row[0] <= 0:
+                raise RepositoryRoleParentUnavailable(
+                    f"Repository {parent_node_id!r} has no usable database ID"
+                )
+            return row[0]
+
         table, column = {
-            "repository": ("repositories", "node_id"),
             "organization": ("organizations", "node_id"),
             "enterprise": ("enterprise", "id"),
         }[kind]
@@ -84,12 +108,11 @@ class GithubLookup(LookupManager):
             return None
         builtin = row[1] == "default" if row is not None else True
         key = role_name if builtin else int(row[0])
-        return role_node_id(
-            "repository",
-            self.role_parent_database_id("repository", repository_node_id),
-            key,
-            builtin=builtin,
-        )
+        try:
+            parent_id = self.role_parent_database_id("repository", repository_node_id)
+        except RepositoryRoleParentUnavailable:
+            return None
+        return role_node_id("repository", parent_id, key, builtin=builtin)
 
     @lru_cache
     def org_role_node_id(
@@ -1549,7 +1572,11 @@ class GithubLookup(LookupManager):
                 """,
             [repository_node_id],
         )
-        return [(self.repo_role_node_id(parent, name),) for parent, name in rows]
+        return [
+            (role_id,)
+            for parent, name in rows
+            if (role_id := self.repo_role_node_id(parent, name)) is not None
+        ]
 
     @lru_cache
     def org_role_node_ids_with_view_secret_scanning_alerts(self, org_login: str):
@@ -2230,4 +2257,8 @@ class GithubLookup(LookupManager):
             """,
             [repository_node_id],
         )
-        return [(self.repo_role_node_id(parent, name),) for parent, name in rows]
+        return [
+            (role_id,)
+            for parent, name in rows
+            if (role_id := self.repo_role_node_id(parent, name)) is not None
+        ]
