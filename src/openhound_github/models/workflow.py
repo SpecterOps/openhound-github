@@ -369,6 +369,33 @@ class WorkflowDocument(BaseModel):
         return value if isinstance(value, dict) else {}
 
 
+def _workflow_validation_location(
+    location: tuple[str | int, ...],
+) -> tuple[str | int, ...]:
+    """Report declared fields and step indices while omitting YAML mapping keys."""
+    job_fields = {
+        field.alias or name for name, field in WorkflowJobDefinition.model_fields.items()
+    }
+    step_fields = {
+        field.alias or name for name, field in WorkflowStepDefinition.model_fields.items()
+    }
+    match location:
+        case ("jobs", _, "steps", int(index), field, *_) if field in step_fields:
+            return ("jobs", "<job>", "steps", index, field)
+        case ("jobs", _, "steps", int(index), *_):
+            return ("jobs", "<job>", "steps", index)
+        case ("jobs", _, field, *_) if field in job_fields:
+            return ("jobs", "<job>", field)
+        case ("jobs", _, *_):
+            return ("jobs", "<job>")
+        case ("jobs",):
+            return ("jobs",)
+        case ("permissions", *_):
+            return ("permissions",)
+        case _:
+            return ()
+
+
 def workflow_job_node_id(workflow_node_id: str, job_key: str) -> str:
     return f"GH_WorkflowJob_{workflow_node_id}_{job_key}"
 
@@ -552,7 +579,7 @@ class Workflow(BaseAsset):
             return WorkflowDocument.model_validate(parsed)
         except ValidationError as exc:
             issues = [
-                (error["loc"], error["type"])
+                (_workflow_validation_location(error["loc"]), error["type"])
                 for error in exc.errors(
                     include_url=False, include_context=False, include_input=False
                 )

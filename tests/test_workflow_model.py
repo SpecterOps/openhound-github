@@ -158,9 +158,18 @@ jobs:
     assert workflow.workflow_step_rows() == []
 
 
-def test_unparseable_workflows_log_locations_without_values(caplog) -> None:
+def test_unparseable_workflows_log_locations_without_mapping_keys_or_values(caplog) -> None:
     invalid_model = _workflow_from_yaml(
-        b"jobs: {build: {steps: [{with: {token: [do-not-log-this-value]}}]}}"
+        b"""permissions:
+  private-scope: [do-not-log-this-value]
+jobs:
+  private-job:
+    steps:
+      - with:
+          private-input: [do-not-log-this-value]
+      - env:
+          12345: [do-not-log-this-value]
+"""
     )
     invalid_yaml = _workflow_from_yaml(b"jobs: [do-not-log-this-value")
     for workflow in (invalid_model, invalid_yaml):
@@ -171,9 +180,18 @@ def test_unparseable_workflows_log_locations_without_values(caplog) -> None:
     warnings = [record.getMessage() for record in caplog.records]
     assert len(warnings) == 2
     assert all(".github/workflows/workflow.yml in org/repo" in message for message in warnings)
-    assert "('jobs', 'build', 'steps', 0, 'with', 'token')" in warnings[0]
+    assert "('permissions',)" in warnings[0]
+    assert "('jobs', '<job>', 'steps', 0, 'with')" in warnings[0]
+    assert "('jobs', '<job>', 'steps', 1, 'env')" in warnings[0]
     assert "line 1, column" in warnings[1]
-    assert "do-not-log-this-value" not in caplog.text
+    for private_data in (
+        "private-scope",
+        "private-job",
+        "private-input",
+        "12345",
+        "do-not-log-this-value",
+    ):
+        assert private_data not in caplog.text
 
 
 def test_workflow_job_rows_preserve_runs_on_selector_shape() -> None:
