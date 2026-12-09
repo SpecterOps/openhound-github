@@ -4,6 +4,7 @@ from datetime import datetime
 import duckdb
 import msgpack
 import pytest
+from openhound.sources.opengraph.source import _generate_graph_content
 
 from openhound_github.lookup import GithubLookup
 from openhound_github.models.enterprise_role import EnterpriseRole
@@ -142,6 +143,77 @@ def test_repository_nodes_and_assignments_share_ids_and_base_references(lookup):
     assert next(assignment.edges).end.value == node.id
     role.name = "renamed"
     assert role.node_id == node.id
+
+
+def test_conversion_skips_unresolved_repository_roles_and_preserves_valid_edges(
+    lookup, caplog
+):
+    lookup.client.execute("""
+        ALTER TABLE inventory.repositories ADD COLUMN id BIGINT;
+        ALTER TABLE inventory.repositories ADD COLUMN default_branch VARCHAR;
+        CREATE TABLE inventory.branches (repository_node_id VARCHAR, name VARCHAR);
+        UPDATE inventory.repositories SET id = 999 WHERE node_id = 'R_1';
+        INSERT INTO inventory.repositories (node_id, database_id, id)
+        VALUES ('R_fallback', NULL, 203), ('R_without_id', NULL, NULL);
+    """)
+    repositories = ("R_kgDOWL6mCQ", "R_1", "R_without_id", "R_fallback")
+
+    def apply_context(asset):
+        asset._lookup = lookup
+
+    assignments = [
+        dict(
+            id=9,
+            node_id="U_1",
+            type="User",
+            org_login="acme",
+            assignee_type="user",
+            repo_node_id=repository,
+            repo_name="repo",
+            role_name="write",
+        )
+        for repository in repositories
+    ]
+    roles = [
+        dict(
+            id=2,
+            name="write",
+            type="default",
+            org_login="acme",
+            repository_node_id=repository,
+            repository_name="repo",
+            repository_full_name="acme/repo",
+        )
+        for repository in repositories
+    ]
+    expected_ids = [
+        role_node_id("repository", database_id, "write", builtin=True)
+        for database_id in (201, 203)
+    ]
+
+    role_output = list(_generate_graph_content(roles, RepoRole, 150, apply_context))
+    assert [
+        row["graph"]["content"]["properties"]["node_id"]
+        for row in role_output
+        if row["graph"]["entity_type"] == "node"
+    ] == expected_ids
+    [assignment_batch] = _generate_graph_content(
+        assignments, RepoRoleAssignment, 150, apply_context
+    )
+    assert [
+        edge["end"]["value"] for edge in assignment_batch["graph"]["content"]
+    ] == expected_ids
+
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if "Skipping repository role assignment" in record.getMessage()
+    ]
+    assert len(warnings) == 2
+    assert "acme, repository R_kgDOWL6mCQ, role write" in warnings[0]
+    assert "not found in collected inventory" in warnings[0]
+    assert "acme, repository R_without_id, role write" in warnings[1]
+    assert "has no usable database ID" in warnings[1]
 
 
 def test_organization_user_and_team_assignments_resolve_the_api_role_id(lookup):

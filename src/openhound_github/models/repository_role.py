@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 
 from openhound.core.asset import BaseAsset, EdgeDef, NodeDef
@@ -7,6 +8,7 @@ from pydantic import BaseModel, Field
 from openhound_github.graph import GHNode, GHNodeProperties
 from openhound_github.kinds import edges as ek
 from openhound_github.kinds import nodes as nk
+from openhound_github.lookup import RepositoryRoleParentUnavailable
 from openhound_github.main import app
 from openhound_github.role_ids import role_node_id
 from openhound_github.models.role_permissions import role_permission_properties
@@ -15,6 +17,8 @@ from openhound_github.models.variable_access import (
     REPOSITORY_VARIABLE_ROLE_PERMISSION,
     variable_read_edges,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_REPO_ROLES: list[dict[str, str | None]] = [
     {
@@ -304,9 +308,19 @@ class RepoRole(BaseAsset):
         )
 
     @property
-    def as_node(self) -> GHNode:
+    def as_node(self) -> GHNode | None:
         """Build the repository-role node with direct permission properties."""
-        rid = self.node_id
+        try:
+            rid = self.node_id
+        except RepositoryRoleParentUnavailable as exc:
+            logger.warning(
+                "Skipping repository role for organization %s, repository %s, role %s: %s",
+                self.org_login,
+                self.repository_node_id,
+                self.name,
+                exc,
+            )
+            return None
         return GHNode(
             kinds=["GH_RepoRole", "GH_Role"],
             properties=GHRepoRoleProperties(
@@ -606,6 +620,11 @@ class RepoRole(BaseAsset):
 
     @property
     def edges(self):
+        try:
+            rid = self.node_id
+        except RepositoryRoleParentUnavailable:
+            return
+
         # # Within-repo base role hierarchy (triage→read, maintain→write, custom→base_role)
         if self.base_role:
             base_node_id = self._lookup.repo_role_node_id(
@@ -614,7 +633,7 @@ class RepoRole(BaseAsset):
             if base_node_id:
                 yield Edge(
                     kind=ek.HAS_BASE_ROLE,
-                    start=EdgePath(value=self.node_id, match_by="id"),
+                    start=EdgePath(value=rid, match_by="id"),
                     end=EdgePath(value=base_node_id, match_by="id"),
                     properties=EdgeProperties(traversable=True),
                 )
@@ -636,7 +655,7 @@ class RepoRole(BaseAsset):
         yield from self._variable_read_edges
         yield Edge(
             kind=ek.CAN_ACCESS,
-            start=EdgePath(value=self.node_id, match_by="id"),
+            start=EdgePath(value=rid, match_by="id"),
             end=EdgePath(value=self.repository_node_id, match_by="id"),
             properties=EdgeProperties(traversable=False),
         )

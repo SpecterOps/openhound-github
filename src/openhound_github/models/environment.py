@@ -357,8 +357,7 @@ class Environment(BaseAsset):
             f"RETURN p, p1"
         )
 
-    def _admin_bypass_query(self) -> str:
-        admin_role_id = self._lookup.repo_role_node_id(self.repository_node_id, "admin")
+    def _admin_bypass_query(self, admin_role_id: str) -> str:
         return (
             f"MATCH p=(:GH_RepoRole {{node_id:'{admin_role_id}'}})"
             f"-[:GH_AdminTo]->(:GH_Repository {{node_id:'{self.repository_node_id}'}})"
@@ -592,18 +591,20 @@ class Environment(BaseAsset):
                         ),
                     )
 
-        if self.can_admins_bypass:
+        admin_role_id = (
+            self._lookup.repo_role_node_id(self.repository_node_id, "admin")
+            if self.can_admins_bypass
+            else None
+        )
+        if admin_role_id:
             yield Edge(
                 kind=ek.CAN_DEPLOY_TO_ENVIRONMENT,
-                start=EdgePath(
-                    value=self._lookup.repo_role_node_id(self.repository_node_id, "admin"),
-                    match_by="id",
-                ),
+                start=EdgePath(value=admin_role_id, match_by="id"),
                 end=EdgePath(value=self.node_id, match_by="id"),
                 properties=GHEdgeProperties(
                     traversable=True,
                     composed=True,
-                    query_composition=self._admin_bypass_query(),
+                    query_composition=self._admin_bypass_query(admin_role_id),
                 ),
             )
 
