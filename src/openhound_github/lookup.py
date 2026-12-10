@@ -1008,8 +1008,20 @@ class GithubLookup(LookupManager):
         if self.repository_branch_ruleset_count(repository_node_id) != 0:
             return False, ()
 
+        # Branch refs can miss classic rules that match only future branch names.
         rows = self._find_all_objects(
-            f"""SELECT DISTINCT eligible.repository_node_id IS NOT NULL, branch.id
+            f"""SELECT DISTINCT eligible.repository_node_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM {self.schema}.repositories_graphql repo
+                WHERE repo.id = evidence.repository_node_id
+                  AND repo.branch_protection_rule_count = (
+                      SELECT count(DISTINCT rule.id)
+                      FROM {self.schema}.branch_protection_rules rule
+                      WHERE rule.repository_node_id = repo.id
+                        AND rule.pattern IS NOT NULL
+                        AND rule.blocks_creations IS NOT NULL
+                        AND rule.restricts_pushes IS NOT NULL
+                  )
+            ), branch.id
             FROM {self.schema}.repositories_with_branch_creation_evidence evidence
             LEFT JOIN {self.schema}.repositories_allowing_branch_creation eligible
               ON eligible.repository_node_id = evidence.repository_node_id

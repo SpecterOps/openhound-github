@@ -116,6 +116,7 @@ class DeployKey(BaseAsset):
     repository_name: str
     repository_node_id: str
     repository_database_id: int | None = None
+    repository_identity_verified: bool | None = None
 
     @property
     def org_node_id(self) -> str | None:
@@ -212,7 +213,11 @@ class DeployKey(BaseAsset):
                 end=deploy_key,
             )
 
-        if self.enabled is not True or self.read_only is not False:
+        if (
+            self.repository_identity_verified is not True
+            or self.enabled is not True
+            or self.read_only is not False
+        ):
             return
         can_create, branch_ids = self._lookup.deploy_key_branch_targets(
             self.repository_node_id

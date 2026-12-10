@@ -27,6 +27,7 @@ def _deploy_key(read_only: bool | None) -> DeployKey:
         repository_name="acme/repo",
         repository_node_id="REPO_1",
         repository_database_id=42,
+        repository_identity_verified=True,
     )
     lookup = MagicMock()
     lookup.org_id_for_login.return_value = "ORG_1"
@@ -153,14 +154,21 @@ def test_deploy_key_skips_unsupported_legacy_ids(repository_node_id, caplog) -> 
 
 
 @pytest.mark.parametrize(
-    ("enabled", "read_only"),
-    [(False, False), (None, False), (True, True), (True, None)],
+    ("enabled", "read_only", "repository_identity_verified"),
+    [
+        (False, False, True),
+        (None, False, True),
+        (True, True, True),
+        (True, None, True),
+        (True, False, None),
+    ],
 )
 def test_deploy_key_keeps_inventory_without_unconfirmed_write_capabilities(
-    enabled, read_only
+    enabled, read_only, repository_identity_verified
 ) -> None:
     key = _deploy_key(read_only=read_only)
     key.enabled = enabled
+    key.repository_identity_verified = repository_identity_verified
     key._lookup.deploy_key_branch_targets.return_value = True, ("B_1",)
 
     assert key.as_node is not None
@@ -173,31 +181,42 @@ def test_deploy_key_keeps_inventory_without_unconfirmed_write_capabilities(
 
 
 @pytest.mark.parametrize(
-    ("ruleset_count", "archived", "pattern", "default_branch", "expected"),
+    (
+        "ruleset_count",
+        "classic_rule_count",
+        "archived",
+        "pattern",
+        "default_branch",
+        "expected",
+    ),
     [
         (
             0,
+            1,
             False,
             "release",
             "main",
             {(ek.CAN_CREATE_BRANCH, "REPO_1"), (ek.CAN_WRITE_BRANCH, "B_main")},
         ),
-        (1, False, "release", "main", set()),
-        (None, False, "release", "main", set()),
-        (0, True, "release", "main", set()),
-        (0, False, "release", "missing", set()),
-        (0, False, "*", "main", set()),
+        (0, 2, False, "release", "main", {(ek.CAN_WRITE_BRANCH, "B_main")}),
+        (0, None, False, "release", "main", {(ek.CAN_WRITE_BRANCH, "B_main")}),
+        (1, 1, False, "release", "main", set()),
+        (None, 1, False, "release", "main", set()),
+        (0, 1, True, "release", "main", set()),
+        (0, 1, False, "release", "missing", set()),
+        (0, 1, False, "*", "main", set()),
     ],
 )
 def test_writable_key_emits_only_policy_supported_branch_edges(
-    ruleset_count, archived, pattern, default_branch, expected
+    ruleset_count, classic_rule_count, archived, pattern, default_branch, expected
 ) -> None:
     with duckdb.connect() as con:
         con.execute("""
             CREATE SCHEMA github;
             CREATE TABLE github.repositories
                 (node_id VARCHAR, default_branch VARCHAR, archived BOOLEAN, disabled BOOLEAN);
-            CREATE TABLE github.repositories_graphql (id VARCHAR, branch_ruleset_count BIGINT);
+            CREATE TABLE github.repositories_graphql
+                (id VARCHAR, branch_ruleset_count BIGINT, branch_protection_rule_count BIGINT);
             CREATE TABLE github.branches
                 (id VARCHAR, name VARCHAR, repository_node_id VARCHAR, branch_protection_rule JSON);
             CREATE TABLE github.branch_protection_rules
@@ -221,8 +240,8 @@ def test_writable_key_emits_only_policy_supported_branch_edges(
             [default_branch, archived],
         )
         con.execute(
-            "INSERT INTO github.repositories_graphql VALUES ('REPO_1', ?)",
-            [ruleset_count],
+            "INSERT INTO github.repositories_graphql VALUES ('REPO_1', ?, ?)",
+            [ruleset_count, classic_rule_count],
         )
         branch_creation_eligibility(con)
         key = _deploy_key(read_only=False)
