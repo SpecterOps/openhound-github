@@ -18,6 +18,8 @@ from openhound_github.models.scope import scope_node_id
 from openhound_github.resources.organization import pat_request_repo_access
 from openhound_github.source import OrgContext, SourceContext
 
+from graph_schema_helpers import edge_is_traversable
+
 
 SCOPE = scope_node_id("O_1", "repository", "all")
 
@@ -68,7 +70,7 @@ def asset(cls, lookup, permissions, selection="all"):
 
 def access_targets(item):
     edges = [edge for edge in item.edges if edge.kind == ek.CAN_ACCESS]
-    assert all(not edge.properties.traversable for edge in edges)
+    assert all(not edge_is_traversable(edge) for edge in edges)
     return {edge.end.value for edge in edges}
 
 
@@ -80,7 +82,7 @@ def test_request_links_requesting_user_to_encoded_request_identity(lookup, selec
     assert edges[0].start.value == request.owner.node_id == "U_1"
     assert edges[0].end.value == request.as_node.id
     assert edges[0].end.value.startswith("PATR_")
-    assert edges[0].properties.traversable is False
+    assert edge_is_traversable(edges[0]) is False
 
 
 @pytest.mark.parametrize("cls", [PersonalAccessToken, PersonalAccessTokenRequest])
@@ -182,7 +184,7 @@ def test_selected_request_repository_collection_uses_request_id(lookup, selectio
         edge = list(record.edges)[0]
         assert edge.start.value == request.node_id
         assert edge.kind == ek.CAN_ACCESS
-        assert edge.properties.traversable is False
+        assert edge_is_traversable(edge) is False
     client.paginate.assert_called_once_with(
         "/orgs/acME/personal-access-token-requests/10/repositories",
         params={"per_page": 100},
@@ -235,12 +237,13 @@ def test_selected_request_pipeline_collects_and_converts_nontraversable_scope(
 
     graph = list(_generate_graph_content(records, PatRequestRepoAccess, 150, context))
     assert len(graph) == 1
-    GraphContent.model_validate(graph[0])
-    edge = graph[0]["graph"]["content"][0]
+    exported = GraphContent.model_validate(graph[0]).model_dump()
+    edge = exported["graph"]["content"][0]
     assert edge["kind"] == ek.CAN_ACCESS
     assert edge["start"]["value"].startswith("PATR_")
     assert edge["end"]["value"] == "R_1"
-    assert edge["properties"]["traversable"] is False
+    assert "traversable" not in edge["properties"]
+    assert edge_is_traversable(edge) is False
 
 
 @pytest.mark.parametrize("partial", [False, True])
@@ -284,7 +287,7 @@ def test_request_repository_pagination_failure_is_scoped_and_preserves_incomplet
         record._lookup = lookup
         (edge,) = record.edges
         assert edge.properties.repository_listing_complete is False
-        assert edge.properties.traversable is False
+        assert edge_is_traversable(edge) is False
     # A different request still gets a complete listing.
     request.id = 11
     client.paginate.return_value = [[{"node_id": "R_2"}]]

@@ -24,6 +24,8 @@ from openhound_github.transforms import (
     ensure_optional_input_tables,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 SCOPE_ID = scope_node_id("O_1", "repository_branch_creation", "unrestricted")
 
@@ -120,7 +122,7 @@ def test_all_access_uses_shared_scope_plus_direct_app_exception(connection):
     edges = capability_edges(model)
     assert {edge.end.value for edge in edges} == {SCOPE_ID, "R_EXCEPTION"}
     assert all(
-        edge.properties.traversable and edge.properties.composed for edge in edges
+        edge_is_traversable(edge) and edge.properties.composed for edge in edges
     )
     assert all("contents:write" in edge.properties.query_composition for edge in edges)
     exception = next(edge for edge in edges if edge.end.value == "R_EXCEPTION")
@@ -139,7 +141,7 @@ def test_all_access_uses_shared_scope_plus_direct_app_exception(connection):
     members = [edge for edge in scope.edges if edge.kind == ek.SCOPED_TO]
     assert {edge.end.value for edge in members} == {"R_OPEN", "R_NAMED"}
     assert all(
-        edge.start.value == SCOPE_ID and edge.properties.traversable for edge in members
+        edge.start.value == SCOPE_ID and edge_is_traversable(edge) for edge in members
     )
 
 
@@ -161,7 +163,7 @@ def test_mixed_case_organization_emits_creation_capabilities(connection, selecti
         edge.start.value == app_installation_node_id(42, "Organization", 101)
         for edge in edges
     )
-    assert all(edge.properties.traversable for edge in edges)
+    assert all(edge_is_traversable(edge) for edge in edges)
 
 
 def test_selected_access_only_reaches_granted_repositories(connection):
@@ -417,5 +419,5 @@ def test_shared_edge_builder_requires_explicit_authority_for_scope_members(
     assert exclusions == [allow_shared_scope]
     assert all(edge.start.value == "TEST_CREDENTIAL" for edge in edges)
     assert all(
-        edge.properties.traversable and edge.properties.composed for edge in edges
+        edge_is_traversable(edge) and edge.properties.composed for edge in edges
     )

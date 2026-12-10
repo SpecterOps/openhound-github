@@ -15,6 +15,8 @@ from openhound_github.resources.enterprise import (
 )
 from test_enterprise_resources import _FakeClient, _FailingPostClient
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _enterprise():
     """Build the enterprise fixture used by provider resource tests."""
@@ -67,7 +69,7 @@ def test_oidc_provider_uses_pat_graphql_client_and_converts():
     assert edge.kind == ek.HAS_OIDC_IDENTITY_PROVIDER
     assert edge.start.value == "E_1"
     assert edge.end.value == "OIDC_1"
-    assert edge.properties.traversable is False
+    assert edge_is_traversable(edge) is False
     assert pat_graphql.post_calls[0][0] == ""
     assert "oidcProvider" in pat_graphql.post_calls[0][1]["query"]
     assert app.post_calls == pat.post_calls == []

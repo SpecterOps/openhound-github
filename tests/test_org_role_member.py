@@ -5,6 +5,8 @@ import pytest
 from openhound_github.kinds import edges as ek
 from openhound_github.models.org_role_member import OrgRoleMember
 
+from graph_schema_helpers import edge_is_traversable
+
 
 @pytest.mark.parametrize("assignment", ["direct", "mixed", "indirect", None])
 def test_org_role_members_only_emit_direct_assignment_edges(assignment):
@@ -34,4 +36,4 @@ def test_org_role_members_only_emit_direct_assignment_edges(assignment):
         assert edges[0].kind == ek.HAS_ROLE
         assert edges[0].start.value == "U_1"
         assert edges[0].end.value == org_role_id("app_manager", 42)
-        assert edges[0].properties.traversable
+        assert edge_is_traversable(edges[0])

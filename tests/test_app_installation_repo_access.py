@@ -17,6 +17,8 @@ from openhound_github.resources.organization import (
     app_installation_repo_access,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _installation(selection="selected"):
     """Build a minimal installation for repository access tests."""
@@ -140,7 +142,7 @@ def test_selected_repository_id_resolves_to_access_edge():
     assert len(edges) == 1
     assert edges[0].start.value == app_installation_node_id(42, "Organization", 101)
     assert edges[0].end.value == "R_1"
-    assert edges[0].properties.traversable is False
+    assert edge_is_traversable(edges[0]) is False
 
 
 @pytest.mark.parametrize("scope_collected", [True, False])
@@ -281,7 +283,7 @@ def test_app_administration_edges_follow_the_installation_grant(
         assert all(
             edge.start.value == model.node_id
             and edge.start.match_by == edge.end.match_by == "id"
-            and edge.properties.traversable
+            and edge_is_traversable(edge)
             for edge in environment_edits
         )
 
@@ -295,6 +297,6 @@ def test_app_administration_edges_follow_the_installation_grant(
         assert [edge.end.value for edge in edges] == expected
         assert all(edge.start.value == model.node_id for edge in edges)
         assert all(edge.start.match_by == edge.end.match_by == "id" for edge in edges)
-        assert all(edge.properties.traversable for edge in edges)
+        assert all(edge_is_traversable(edge) for edge in edges)
         assert all(not edge.properties.composed for edge in edges)
         assert all(not hasattr(edge.properties, "query_composition") for edge in edges)

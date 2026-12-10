@@ -22,6 +22,8 @@ from openhound_github.resources.enterprise import (
 from openhound_github.transforms import ensure_optional_input_tables
 from test_enterprise_resources import _FakeClient, _FailingPaginateClient
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _identity_record(i=1):
     """Build an external identity with SCIM attributes and a linked GitHub user."""
@@ -258,7 +260,10 @@ def test_preprocessing_and_conversion_resolve_provider_without_identity_properti
     provider_edge = next(e for e in edges if e.kind == ek.HAS_EXTERNAL_IDENTITY)
     assert provider_edge.start.value == "IDP_1"
     assert provider_edge.end.value == "EI_1"
-    assert all(e.properties.traversable is False for e in edges)
+    assert all(e.properties.traversable is None for e in edges)
+    assert not any(
+        edge_is_traversable(e) for e in edges if e.kind != ek.SAML_HAS_ACCOUNT
+    )
     assert any(e.kind == ek.MAPS_TO_USER and e.end.value == "U_1" for e in edges)
     assert (ek.SAML_HAS_ACCOUNT in {e.kind for e in edges}) == (federation == "saml")
     connection.close()

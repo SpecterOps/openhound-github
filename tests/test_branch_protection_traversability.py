@@ -5,6 +5,8 @@ from openhound_github.models.branch import Branch
 from openhound_github.models.team import Team
 from openhound_github.models.user import User
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def test_protected_by_edge_is_non_traversable() -> None:
     branch = Branch(
@@ -20,7 +22,7 @@ def test_protected_by_edge_is_non_traversable() -> None:
 
     edge = next(edge for edge in branch.edges if edge.kind == ek.PROTECTED_BY)
 
-    assert edge.properties.traversable is False
+    assert edge_is_traversable(edge) is False
 
 
 def test_user_branch_protection_allowance_edges_are_non_traversable() -> None:
@@ -46,7 +48,7 @@ def test_user_branch_protection_allowance_edges_are_non_traversable() -> None:
         ek.BYPASS_PULL_REQUEST_ALLOWANCES,
         ek.RESTRICTIONS_CAN_PUSH,
     }
-    assert all(edge.properties.traversable is False for edge in allowance_edges)
+    assert all(edge_is_traversable(edge) is False for edge in allowance_edges)
 
 
 def test_team_branch_protection_allowance_edges_are_non_traversable() -> None:
@@ -72,4 +74,4 @@ def test_team_branch_protection_allowance_edges_are_non_traversable() -> None:
         ek.BYPASS_PULL_REQUEST_ALLOWANCES,
         ek.RESTRICTIONS_CAN_PUSH,
     }
-    assert all(edge.properties.traversable is False for edge in allowance_edges)
+    assert all(edge_is_traversable(edge) is False for edge in allowance_edges)

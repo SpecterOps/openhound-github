@@ -18,6 +18,8 @@ from openhound_github.transforms import (
     role_can_create_branch,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 SCOPE = scope_node_id("O_1", "repository_branch_creation", "unrestricted")
 
@@ -149,7 +151,7 @@ def test_partial_owner_access_never_receives_the_all_repository_scope(connection
     grant(connection)
     edges = capabilities(connection)
     assert {e.end.value for e in edges} == {"R_A"}
-    assert all(e.properties.composed and e.properties.traversable for e in edges)
+    assert all(e.properties.composed and edge_is_traversable(e) for e in edges)
     assert all("owner_access" in e.properties.query_composition for e in edges)
     assert all("node_id:'U_1'" in e.properties.query_composition for e in edges)
 

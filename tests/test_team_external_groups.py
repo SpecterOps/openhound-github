@@ -12,7 +12,6 @@ from openhound_github.resources.organization import (
     team_external_groups,
 )
 
-
 class _FakeResponse:
     def __init__(self, payload: dict, status_code: int = 200):
         self._payload = payload
@@ -359,7 +358,7 @@ def test_team_emits_scim_provisioned_edge_for_external_group_match() -> None:
     assert [edge.kind for edge in edges] == [ek.SCIM_PROVISIONED]
     assert edges[0].start.value == "SCIM_1"
     assert edges[0].end.value == "T_1"
-    assert edges[0].properties.traversable is True
+    assert edges[0].properties.traversable is None
     lookup.scim_group_id_for_team_external_group.assert_called_once_with(
         "acme", "Engineering"
     )

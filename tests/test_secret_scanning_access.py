@@ -1,5 +1,7 @@
 """Secret scanning access is permission-based and bounded by repository scope."""
 
+from graph_schema_helpers import edge_is_traversable
+
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -321,7 +323,7 @@ def test_organization_owner_inherits_protection_edits_through_role_edges(
         }
     assert {edge.end.value for edge in inherited} == expected
     assert all(edge.start.value == role.node_id for edge in inherited)
-    assert all(edge.properties.traversable for edge in inherited)
+    assert all(edge_is_traversable(edge) for edge in inherited)
 
 
 def test_organization_role_emits_protection_edges_for_its_direct_grant(lookup):
@@ -339,7 +341,7 @@ def test_organization_role_emits_protection_edges_for_its_direct_grant(lookup):
     protection_edges = [edge for edge in role.edges if edge.kind == ek.CAN_EDIT_PROTECTION]
     assert {edge.end.value for edge in protection_edges} == {"R_1", "R_2"}
     assert all(edge.start.value == role.node_id for edge in protection_edges)
-    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(edge_is_traversable(edge) for edge in protection_edges)
     assert all(not edge.properties.composed for edge in protection_edges)
     assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
 
@@ -469,7 +471,7 @@ def test_fine_grained_pat_protection_edits_require_both_token_and_owner_grants(
     assert {edge.end.value for edge in protection_edges} == expected
     assert len(protection_edges) == len(expected)
     assert all(edge.start.value == item.node_id for edge in protection_edges)
-    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(edge_is_traversable(edge) for edge in protection_edges)
     assert all(not edge.properties.composed for edge in protection_edges)
     assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
 
@@ -530,7 +532,7 @@ def test_fine_grained_pat_environment_edits_require_token_and_owner_grants(
     assert all(
         edge.start.match_by == edge.end.match_by == "id"
         and edge.start.value == item.node_id
-        and edge.properties.traversable
+        and edge_is_traversable(edge)
         for edge in edits
     )
 
@@ -596,7 +598,7 @@ def test_fine_grained_pat_branch_protection_edges_require_contents_write(
     assert {edge.end.value for edge in protection_edges} == expected
     assert len(protection_edges) == len(expected)
     assert all(edge.start.value == item.node_id for edge in protection_edges)
-    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(edge_is_traversable(edge) for edge in protection_edges)
     assert all(not edge.properties.composed for edge in protection_edges)
     assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
 
@@ -642,7 +644,7 @@ def test_classic_pat_protection_edits_use_scope_authorization_and_owner_permissi
     assert {edge.end.value for edge in protection_edges} == expected
     assert len(protection_edges) == len(expected)
     assert all(edge.start.value == item.node_id for edge in protection_edges)
-    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(edge_is_traversable(edge) for edge in protection_edges)
     assert all(not edge.properties.composed for edge in protection_edges)
     assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
 
@@ -720,7 +722,7 @@ def test_classic_pat_environment_edits_require_scope_and_owner_authority(
     assert all(
         edge.start.match_by == edge.end.match_by == "id"
         and edge.start.value == item.node_id
-        and edge.properties.traversable
+        and edge_is_traversable(edge)
         for edge in edits
     )
 
@@ -731,7 +733,7 @@ def edges(item):
 
 def targets(item):
     result = edges(item)
-    assert all(e.properties.traversable for e in result)
+    assert all(edge_is_traversable(e) for e in result)
     assert all(e.properties.composed is True for e in result)
     assert all(not hasattr(e.properties, "query_composition") for e in result)
     assert len(result) == len({(e.start.value, e.end.value) for e in result})

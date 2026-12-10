@@ -13,6 +13,8 @@ from openhound_github.models.workflow_step import WorkflowStep
 from openhound_github.transforms import ensure_optional_input_tables
 from openhound_github.workflow_reference_scope import build_workflow_reference_scope
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _cross_org_enterprise_runner_lookup() -> GithubLookup:
     connection = duckdb.connect(":memory:")
@@ -230,7 +232,7 @@ def test_cross_org_enterprise_runner_interception_path_is_traversable() -> None:
     )
 
     assert [
-        edge.properties.traversable
+        edge_is_traversable(edge)
         for edge in [
             can_use,
             inherited_from,
@@ -240,10 +242,10 @@ def test_cross_org_enterprise_runner_interception_path_is_traversable() -> None:
             can_request_oidc_token,
         ]
     ] == [True, True, True, True, True, True]
-    assert runs_on.properties.traversable is False
-    assert deploys_to.properties.traversable is False
-    assert contains_step.properties.traversable is False
-    assert uses_secret.properties.traversable is False
+    assert edge_is_traversable(runs_on) is False
+    assert edge_is_traversable(deploys_to) is False
+    assert edge_is_traversable(contains_step) is False
+    assert edge_is_traversable(uses_secret) is False
     assert uses_secret.end.match_by == "id"
     assert uses_secret.end.value == "GH_Secret_REPO_B_DEPLOY_TOKEN"
     assert can_access_secret.end.match_by == "id"

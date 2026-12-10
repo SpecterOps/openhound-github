@@ -12,6 +12,8 @@ from openhound_github.models.org_role import OrgRole
 from openhound_github.models.org_role_member import OrgRoleMember
 from openhound_github.models.org_role_team import OrgRoleTeam
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _role(
     org_node_id: str, org_login: str, name: str = "owners", role_type: str = "default"
@@ -132,7 +134,7 @@ def test_org_role_team_preserves_assignment_with_optional_description(
     assert edge.start.value == role_team_payload["node_id"]
     assert edge.end.value == role.node_id
     assert edge.start.match_by == edge.end.match_by == "id"
-    assert edge.properties.traversable is True
+    assert edge_is_traversable(edge) is True
     client.paginate.assert_called_once_with("/orgs/acme/organization-roles/1/teams")
 
 
@@ -179,7 +181,7 @@ def test_org_repository_scope_requires_direct_grants(base, permissions, expected
         assert edge.kind == ek.CAN_ACCESS
         assert edge.start.value == role.node_id
         assert edge.end.value == "GH_Scope_ORG_1_repository_all"
-        assert edge.properties.traversable is False
+        assert edge_is_traversable(edge) is False
 
 
 def test_org_owners_without_explicit_repository_grants_have_no_scope_edge():

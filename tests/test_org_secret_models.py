@@ -14,6 +14,8 @@ from openhound_github.models.scope import (
     scope_node_id,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _secret(
     visibility: str,
@@ -119,7 +121,7 @@ def test_canonical_secret_visibility_uses_target_scope_without_repository_fanout
         "O_1", ORGANIZATION_SECRET_SCOPE_TYPE, PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE
     )
     assert all_edge.end.value == all_secret.node_id
-    assert all_edge.properties.traversable is True
+    assert edge_is_traversable(all_edge) is True
     all_secret._lookup.repository_node_ids_for_org.assert_not_called()
     private_secret._lookup.private_repository_node_ids_for_org.assert_not_called()
 
@@ -137,7 +139,7 @@ def test_selected_secret_keeps_direct_relationship_without_repeated_containment(
 
     assert [edge.kind for edge in edges] == [ek.HAS_SECRET]
     assert edges[0].start.value == "R_1"
-    assert edges[0].properties.traversable is True
+    assert edge_is_traversable(edges[0]) is True
 
 
 def test_owners_always_emit_repository_creation_edges_needed_for_secret_paths() -> None:
@@ -179,4 +181,4 @@ def test_custom_org_role_write_definition_edge_is_traversable() -> None:
         if edge.kind == "GH_WriteOrganizationCustomOrgRole"
     )
 
-    assert edge.properties.traversable is True
+    assert edge_is_traversable(edge) is True

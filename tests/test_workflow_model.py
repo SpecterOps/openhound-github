@@ -12,6 +12,8 @@ from openhound_github.models.workflow_job import WorkflowJob
 from openhound_github.models.workflow_step import WorkflowStep
 from openhound_github.workflow_reference_scope import WorkflowReferenceCandidate
 
+from graph_schema_helpers import edge_is_traversable
+
 
 ORG_NODE_ID = "MDEyOk9yZ2FuaXphdGlvbjE="
 
@@ -384,7 +386,7 @@ def test_workflow_job_emits_runs_on_edges_for_static_selector_matches() -> None:
         (ek.RUNS_ON, "JOB_1", "REPO_1_runner_1"),
         (ek.RUNS_ON, "JOB_1", "ORG_1_runner_2"),
     ]
-    assert all(edge.properties.traversable is False for edge in edges)
+    assert all(edge_is_traversable(edge) is False for edge in edges)
     lookup.workflow_job_runner_node_ids.assert_called_once_with(
         "REPO_1",
         "github",
@@ -417,7 +419,7 @@ def test_workflow_job_emits_can_intercept_job_edges_for_interceptable_runner_mat
         (ek.CAN_INTERCEPT_JOB, "REPO_1_runner_1", "JOB_1"),
         (ek.CAN_INTERCEPT_JOB, "ORG_1_runner_2", "JOB_1"),
     ]
-    assert all(edge.properties.traversable is True for edge in edges)
+    assert all(edge_is_traversable(edge) is True for edge in edges)
     assert all(edge.properties.composed is True for edge in edges)
     assert edges[0].properties.query_composition == (
         "MATCH p=(:GH_WorkflowJob {node_id:'JOB_1'})"
@@ -484,7 +486,7 @@ def test_workflow_job_emits_can_access_secret_edges_for_step_references() -> Non
         "ENV_TOKEN_ID",
     ]
     assert all(edge.end.match_by == "id" for edge in edges)
-    assert all(edge.properties.traversable is True for edge in edges)
+    assert all(edge_is_traversable(edge) is True for edge in edges)
     assert all(edge.properties.composed is True for edge in edges)
     for edge in edges:
         assert edge.properties.query_composition == (
@@ -543,7 +545,7 @@ def test_workflow_job_emits_can_request_oidc_token_for_environment_without_oidc_
         "repository_id": "REPO_1",
         "short_name": "prod",
     }
-    assert edges[0].properties.traversable is True
+    assert edge_is_traversable(edges[0]) is True
     assert edges[0].properties.composed is True
     assert edges[0].properties.query_composition == (
         "MATCH p=(job:GH_WorkflowJob {node_id:'JOB_1'})"

@@ -26,6 +26,8 @@ from openhound_github.models.scope import (
     scope_node_id,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 ORG_NODE_ID = "O_1"
 SCOPE_NODE_ID = scope_node_id(
@@ -145,7 +147,7 @@ def test_all_repository_scope_is_stable_and_organization_scoped() -> None:
     assert edge.kind == ek.CONTAINS
     assert edge.start.value == ORG_NODE_ID
     assert edge.end.value == SCOPE_NODE_ID
-    assert edge.properties.traversable is False
+    assert edge_is_traversable(edge) is False
 
 
 def test_all_installations_and_pat_share_scope_without_repository_fanout() -> None:
@@ -174,7 +176,7 @@ def test_all_installations_and_pat_share_scope_without_repository_fanout() -> No
     assert len(access_edges) == 3
     assert {edge.end.value for edge in access_edges} == {SCOPE_NODE_ID}
     assert len(pat_repository_access) == 1
-    assert all(edge.properties.traversable is False for edge in access_edges)
+    assert all(edge_is_traversable(edge) is False for edge in access_edges)
 
 
 def test_repository_scope_reduces_shared_policy_edges_to_sources_plus_repositories() -> (
@@ -195,7 +197,7 @@ def test_repository_scope_reduces_shared_policy_edges_to_sources_plus_repositori
 
     assert len(all_access_edges) + len(scoped_to_edges) == 3 + 4
     assert {edge.start.value for edge in scoped_to_edges} == {SCOPE_NODE_ID}
-    assert all(edge.properties.traversable is True for edge in scoped_to_edges)
+    assert all(edge_is_traversable(edge) is True for edge in scoped_to_edges)
 
 
 def test_private_or_internal_scope_contains_only_non_public_repositories() -> None:
@@ -265,7 +267,7 @@ def test_all_pat_request_uses_nontraversable_access_scope_metadata() -> None:
     assert [(edge.kind, edge.end.value) for edge in access_edges] == [
         (ek.CAN_ACCESS, SCOPE_NODE_ID)
     ]
-    assert access_edges[0].properties.traversable is False
+    assert edge_is_traversable(access_edges[0]) is False
     assert ek.REQUESTS_ACCESS_TO not in {
         edge.kind for edge in _pat_request("subset").edges
     }

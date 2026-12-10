@@ -24,6 +24,8 @@ from openhound_github.models.scope import (
     scope_node_id,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _workflow_runner_lookup() -> GithubLookup:
     connection = duckdb.connect(":memory:")
@@ -227,7 +229,7 @@ def test_inherited_org_runner_group_emits_inherited_from_edge() -> None:
     assert [edge.kind for edge in edges] == [ek.CONTAINS, ek.INHERITED_FROM]
     assert edges[1].start.value == "ORG_1_runner_group_1"
     assert edges[1].end.value == "ENT_1_runner_group_2"
-    assert edges[1].properties.traversable is True
+    assert edge_is_traversable(edges[1]) is True
     lookup.enterprise_runner_group_node_id_for_inherited_org_group.assert_called_once_with(
         "ORG_1", "Default"
     )
@@ -376,8 +378,8 @@ def test_enterprise_runner_group_membership_contains_enterprise_runner() -> None
     assert [edge.kind for edge in edges] == [ek.CONTAINS, ek.HAS_RUNNER]
     assert all(edge.start.value == "ENT_1_runner_group_2" for edge in edges)
     assert all(edge.end.value == "ENT_1_runner_9" for edge in edges)
-    assert edges[0].properties.traversable is False
-    assert edges[1].properties.traversable is True
+    assert edge_is_traversable(edges[0]) is False
+    assert edge_is_traversable(edges[1]) is True
 
 
 def test_enterprise_runner_group_organization_emits_no_graph_edge() -> None:
@@ -413,7 +415,7 @@ def test_org_runner_group_access_emits_repository_access_to_inherited_group() ->
         "ORG_1", RUNNER_GROUP_SCOPE_TYPE, ALL_REPOSITORIES_SCOPE
     )
     assert edges[0].end.value == "ORG_1_runner_group_1"
-    assert edges[0].properties.traversable is True
+    assert edge_is_traversable(edges[0]) is True
     lookup.repository_node_ids_for_org.assert_not_called()
 
 
@@ -495,8 +497,8 @@ def test_org_runner_group_access_emits_traversable_use_edges_for_unrestricted_gr
         ("REPO_1", "ORG_1_runner_group_1"),
         ("BRANCH_1", "ORG_1_runner_group_1"),
     ]
-    assert edges[0].properties.traversable is False
-    assert all(edge.properties.traversable is True for edge in edges[1:])
+    assert edge_is_traversable(edges[0]) is False
+    assert all(edge_is_traversable(edge) is True for edge in edges[1:])
 
 
 def test_org_runner_group_access_does_not_emit_use_edges_when_actions_disabled() -> None:
@@ -575,7 +577,7 @@ def test_org_runner_group_access_all_visibility_emits_traversable_create_access_
     ]
     assert [edge.start.value for edge in edges] == [org_role_id("owners"), org_role_id("members")]
     assert {edge.end.value for edge in edges} == {"ORG_1_runner_group_1"}
-    assert all(edge.properties.traversable is True for edge in edges)
+    assert all(edge_is_traversable(edge) is True for edge in edges)
     query = edges[1].properties.query_composition
     assert "GH_CanCreateRepositories" in query
     assert "GH_CanCreatePublicRepositories" in query
@@ -612,7 +614,7 @@ def test_org_runner_group_access_without_public_access_requires_private_or_inter
         ek.CAN_CREATE_REPOSITORY_WITH_RUNNER_ACCESS
     ]
     assert edges[0].start.value == org_role_id("owners")
-    assert edges[0].properties.traversable is True
+    assert edge_is_traversable(edges[0]) is True
     query = edges[0].properties.query_composition
     assert "GH_CanCreateInternalRepositories" in query
     assert "GH_CanCreatePrivateRepositories" in query
@@ -647,7 +649,7 @@ def test_org_runner_group_access_private_visibility_requires_private_or_internal
         ek.CAN_CREATE_REPOSITORY_WITH_RUNNER_ACCESS,
     ]
     assert [edge.start.value for edge in edges] == [org_role_id("owners"), org_role_id("members")]
-    assert all(edge.properties.traversable is True for edge in edges)
+    assert all(edge_is_traversable(edge) is True for edge in edges)
     query = edges[1].properties.query_composition
     assert "GH_CanCreateInternalRepositories" in query
     assert "GH_CanCreatePrivateRepositories" in query
@@ -724,7 +726,7 @@ def test_inherited_org_runner_group_create_access_requires_enterprise_workflow_p
     assert [edge.kind for edge in edges] == [
         ek.CAN_CREATE_REPOSITORY_WITH_RUNNER_ACCESS
     ]
-    assert edges[0].properties.traversable is True
+    assert edge_is_traversable(edges[0]) is True
     query = edges[0].properties.query_composition
     assert "GH_InheritedFrom" in query
     assert "coalesce(enterprise_group.restricted_to_workflows, true) = false" in query
@@ -771,10 +773,10 @@ def test_native_org_runner_group_membership_emits_structural_and_capability_edge
     assert [edge.kind for edge in edges] == [ek.CONTAINS, ek.HAS_RUNNER]
     assert edges[0].start.value == "ORG_1_runner_group_1"
     assert edges[0].end.value == "ORG_1_runner_9"
-    assert edges[0].properties.traversable is False
+    assert edge_is_traversable(edges[0]) is False
     assert edges[1].start.value == "ORG_1_runner_group_1"
     assert edges[1].end.value == "ORG_1_runner_9"
-    assert edges[1].properties.traversable is True
+    assert edge_is_traversable(edges[1]) is True
 
 
 def test_enterprise_organization_lookup_filters_to_enterprise() -> None:

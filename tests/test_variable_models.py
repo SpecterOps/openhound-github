@@ -32,6 +32,8 @@ from openhound_github.transforms import (
 )
 from openhound_github.workflow_reference_scope import build_workflow_reference_scope
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def test_repository_variable_access_edge_is_traversable() -> None:
     variable = RepoVariable(
@@ -45,7 +47,7 @@ def test_repository_variable_access_edge_is_traversable() -> None:
 
     edge = next(edge for edge in variable.edges if edge.kind == ek.HAS_VARIABLE)
 
-    assert edge.properties.traversable is True
+    assert edge_is_traversable(edge) is True
 
 
 def test_canonical_org_variable_visibility_uses_target_scope() -> None:
@@ -80,7 +82,7 @@ def test_canonical_org_variable_visibility_uses_target_scope() -> None:
         ORGANIZATION_VARIABLE_SCOPE_TYPE,
         PRIVATE_OR_INTERNAL_REPOSITORIES_SCOPE,
     )
-    assert all_edge.properties.traversable is True
+    assert edge_is_traversable(all_edge) is True
     lookup.repository_node_ids_for_org.assert_not_called()
     lookup.private_repository_node_ids_for_org.assert_not_called()
 
@@ -149,7 +151,7 @@ def test_org_variable_scope_read_via_repository_creation(
     assert all(
         edge.end.value == scope.node_id
         and edge.start.match_by == edge.end.match_by == "id"
-        and edge.properties.traversable
+        and edge_is_traversable(edge)
         for edge in edges
     )
     assert all(not hasattr(edge.properties, "query_composition") for edge in edges)
@@ -251,7 +253,7 @@ def test_variable_scope_resolves_collected_targets_and_repository_visibility(
     assert all(
         edge.start.value == repo_role.node_id
         and edge.start.match_by == edge.end.match_by == "id"
-        and edge.properties.traversable
+        and edge_is_traversable(edge)
         for edge in repo_edges
     )
     repo_role.permissions = []
@@ -387,7 +389,7 @@ def _assert_variable_export(lookup, model, data, expected):
     assert all(
         edge["start"]["value"] == token_id
         and edge["start"]["match_by"] == edge["end"]["match_by"] == "id"
-        and edge["properties"]["traversable"]
+        and edge_is_traversable(edge)
         and "query_composition" not in edge["properties"]
         for edge in result
     )

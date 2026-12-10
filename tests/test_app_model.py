@@ -6,6 +6,8 @@ import pytest
 from openhound_github.lookup import GithubLookup
 from openhound_github.models.app_installation import App, Owner
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _app(owner: Owner | None) -> App:
     return App(
@@ -155,7 +157,7 @@ def test_app_emits_registration_edge_for_collected_owner(
     assert edge.kind == "GH_Owns"
     assert edge.start.value == owner_node_id
     assert edge.end.value == "APP_NODE_123"
-    assert edge.properties.traversable is True
+    assert edge_is_traversable(edge) is True
 
 
 def test_app_skips_registration_edge_for_uncollected_owner() -> None:
