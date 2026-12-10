@@ -23,7 +23,6 @@ from openhound_github.models import (
 )
 from openhound_github.resources.enterprise import iter_enterprise_scim_resources
 
-
 ENTERPRISE_SCIM_URL = "https://api.github.com/scim/v2/enterprises/example-enterprise/"
 ORG_SCIM_URL = "https://api.github.com/scim/v2/organizations/example-org/"
 
@@ -134,7 +133,7 @@ def test_scim_user_legacy_idp_correlation_is_explicitly_gated(tmp_path: Path) ->
     assert legacy_edge.kind == ek.SCIM_PROVISIONED
     assert legacy_edge.start.value == "00u-okta-1"
     assert legacy_edge.end.value == "scim-user-1"
-    assert legacy_edge.properties.traversable is True
+    assert legacy_edge.properties.traversable is None
 
 
 @pytest.mark.parametrize(
@@ -297,7 +296,7 @@ def test_scim_user_memberships_supplement_group_evidence_without_duplicates(
     for edge in membership_edges:
         assert edge.start.value == user.id
         assert edge.start.match_by == edge.end.match_by == "id"
-        assert edge.properties.traversable is True
+        assert edge.properties.traversable is None
 
     for raw_group in groups[:2]:
         group = ScimGroup(**raw_group, scim_base_url=ENTERPRISE_SCIM_URL)

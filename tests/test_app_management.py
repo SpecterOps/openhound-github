@@ -16,6 +16,8 @@ from openhound_github.transforms import (
     ensure_optional_input_tables,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 @pytest.fixture
 def lookup():
@@ -113,7 +115,7 @@ def test_organization_roles_control_only_registration_owned_apps(
     edge = edges[0]
     assert edge.start.value == role.node_id
     assert edge.end.value == "APP_A"
-    assert edge.properties.traversable is True
+    assert edge_is_traversable(edge) is True
     assert edge.properties.composed is True
     assert edge.properties.reason == (
         "owner_role" if name == "owners" else "app_manager_role"
@@ -138,7 +140,7 @@ def test_enterprise_roles_do_not_inherit_organization_owned_apps(lookup, name, s
     (edge,) = management_edges(role)
     assert edge.start.value == role.node_id
     assert edge.end.value == "APP_ENTERPRISE"
-    assert edge.properties.traversable and edge.properties.composed
+    assert edge_is_traversable(edge) and edge.properties.composed
     assert "GH_EnterpriseRole" in edge.properties.query_composition
     assert "account:GH_Enterprise" in edge.properties.query_composition
 
@@ -231,7 +233,7 @@ def test_control_flows_to_existing_installations_in_other_accounts(lookup):
     ]
     assert control.end.value == installed_as.start.value == "APP_A"
     assert installed_as.end.value == app_installation_node_id(99, "Organization", 2)
-    assert installed_as.properties.traversable is True
+    assert edge_is_traversable(installed_as) is True
     assert all(edge.end.value != "APP_B" for edge in management_edges(org_role(lookup)))
 
 

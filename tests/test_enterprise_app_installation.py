@@ -25,6 +25,8 @@ from openhound_github.resources.organization import (
     app_installation_repo_access,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _payload():
     # Enterprise accounts have a slug/name, and may lack login, type and node_id.
@@ -125,9 +127,9 @@ def test_enterprise_installation_links_parent_without_repository_access():
         ("GH_InstalledAs", "APP_7", app_installation_node_id(42, "Enterprise", 1)),
         ("GH_CanAccess", app_installation_node_id(42, "Enterprise", 1), "E_1"),
     ]
-    assert edges[0].properties.traversable is False
-    assert edges[1].properties.traversable is True
-    assert edges[2].properties.traversable is False
+    assert edge_is_traversable(edges[0]) is False
+    assert edge_is_traversable(edges[1]) is True
+    assert edge_is_traversable(edges[2]) is False
     installation._lookup.app_node_id.assert_called_once_with("example-app")
 
 

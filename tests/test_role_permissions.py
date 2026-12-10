@@ -7,6 +7,8 @@ import pytest
 
 from openhound_github.models import role_permissions as catalog
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def snapshot():
     return json.loads(
@@ -445,5 +447,5 @@ def test_role_access_scope_always_identifies_its_exact_parent(
     assert len(edges) == 1
     assert edges[0].start.value == role.node_id
     assert edges[0].end.value == parent
-    assert edges[0].properties.traversable is False
+    assert edge_is_traversable(edges[0]) is False
     assert role.permissions == permissions

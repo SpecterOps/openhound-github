@@ -12,6 +12,8 @@ from openhound_github.models.environment_branch_policy import EnvironmentBranchP
 from openhound_github.models.repository_role_access import ADMIN_REPO
 from openhound_github.role_ids import role_node_id
 
+from graph_schema_helpers import edge_is_traversable
+
 def _make_environment() -> Environment:
     env = Environment(
         id=161088068,
@@ -180,7 +182,7 @@ def test_environment_edit_edges_use_direct_repository_admin_grants() -> None:
     assert all(
         edge.start.match_by == edge.end.match_by == "id"
         and edge.end.value == env.node_id
-        and edge.properties.traversable
+        and edge_is_traversable(edge)
         for edge in edges
     )
 

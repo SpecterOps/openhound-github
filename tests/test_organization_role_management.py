@@ -1,5 +1,7 @@
 """One capability from role properties, installation grants, and bounded PATs."""
 
+from graph_schema_helpers import edge_is_traversable
+
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -136,7 +138,7 @@ def capability_edges(item):
         for edge in item.edges
         if edge.kind == ek.WRITE_ORGANIZATION_CUSTOM_ORG_ROLE
     ]
-    assert all(e.properties.traversable is True for e in edges)
+    assert all(edge_is_traversable(e) is True for e in edges)
     assert all(e.start.value == item.node_id for e in edges)
     return edges
 

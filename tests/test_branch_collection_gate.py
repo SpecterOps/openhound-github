@@ -8,6 +8,8 @@ from openhound_github.lookup import GithubLookup
 from openhound_github.models.repo_role_assignment import RepoRoleAssignment
 from openhound_github.models.repository_role import RepoRole
 
+from graph_schema_helpers import edge_is_traversable
+
 
 def _make_repo_role() -> RepoRole:
     role = RepoRole(
@@ -86,7 +88,7 @@ def test_repo_role_branch_edges_emit_after_default_branch_is_collected() -> None
         edge.end.value for edge in edges if edge.kind == ek.CAN_EDIT_PROTECTION
     } == {"R_1", "B_protected"}
     protection_edges = [edge for edge in edges if edge.kind == ek.CAN_EDIT_PROTECTION]
-    assert all(edge.properties.traversable for edge in protection_edges)
+    assert all(edge_is_traversable(edge) for edge in protection_edges)
     assert all(not edge.properties.composed for edge in protection_edges)
     assert all(not hasattr(edge.properties, "query_composition") for edge in protection_edges)
 
@@ -113,7 +115,7 @@ def test_repo_protection_edit_uses_normalized_permission(target_type, expected) 
     edges = [edge for edge in role.edges if edge.kind == ek.CAN_EDIT_PROTECTION]
 
     assert [edge.end.value for edge in edges] == (["R_1"] if expected else [])
-    assert all(edge.properties.traversable for edge in edges)
+    assert all(edge_is_traversable(edge) for edge in edges)
 
 
 @pytest.mark.parametrize(

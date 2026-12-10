@@ -15,6 +15,8 @@ from openhound_github.resources.organization import (
 )
 from openhound_github.transforms import ensure_app_installation_input_tables
 
+from graph_schema_helpers import edge_is_traversable
+
 
 @pytest.mark.parametrize("allowance", ["bypassPullRequestAllowances", "pushAllowances"])
 def test_collection_preserves_app_user_and_team_allowance_actors(allowance):
@@ -205,4 +207,4 @@ def test_app_exception_edges_resolve_only_installations_with_access(
         and e.end.value == "RULE_1"
         for e in exceptions
     )
-    assert all(e.properties.traversable is False for e in exceptions)
+    assert all(edge_is_traversable(e) is False for e in exceptions)

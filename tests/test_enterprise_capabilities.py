@@ -17,6 +17,8 @@ from openhound_github.resources.enterprise import (
     enterprise_roles,
 )
 
+from graph_schema_helpers import edge_is_traversable
+
 
 class _FakeResponse:
     def __init__(self, payload: dict):
@@ -84,7 +86,7 @@ def test_enterprise_permissions_become_capability_edges(
     capability = edges[1]
     assert capability.kind == edge_kind
     assert capability.end.value == "ENT_NODE_1"
-    assert capability.properties.traversable is traversable
+    assert edge_is_traversable(capability) is traversable
 
 
 def test_every_enterprise_permission_has_a_unique_edge_kind() -> None:

@@ -1,5 +1,7 @@
 """Enterprise owners can change their own affiliation in contained organizations."""
 
+from graph_schema_helpers import edge_is_traversable
+
 import json
 from pathlib import Path
 
@@ -85,7 +87,7 @@ def test_enterprise_owners_emit_only_collected_affiliation_role_targets(lookup):
     assert len(edges) == len(expected) == 5
     assert {edge.end.value for edge in edges} == expected
     assert all(edge.start.value == role.node_id for edge in edges)
-    assert all(edge.properties.traversable is True for edge in edges)
+    assert all(edge_is_traversable(edge) is True for edge in edges)
     assert all(edge.start.match_by == edge.end.match_by == "id" for edge in edges)
     assert not any(edge.kind == ek.HAS_ROLE for edge in role.edges)
 
@@ -102,7 +104,7 @@ def test_enterprise_owners_emit_only_collected_affiliation_role_targets(lookup):
     assert membership[0].start.value == "USER_1"
     assert membership[0].kind == ek.HAS_ROLE
     assert membership[0].end.value == edges[0].start.value
-    assert membership[0].properties.traversable is True
+    assert edge_is_traversable(membership[0]) is True
 
 
 @pytest.mark.parametrize(
