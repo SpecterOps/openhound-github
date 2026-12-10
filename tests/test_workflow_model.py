@@ -64,6 +64,136 @@ def _permissions_map(permissions: list[str] | None) -> dict[str, str]:
     return dict(permission.split(":", 1) for permission in permissions)
 
 
+def test_workflow_accepts_yaml_scalars_in_action_inputs_and_environment() -> None:
+    workflow = _workflow_from_yaml(
+        b"""on: [workflow_dispatch, repository_dispatch]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24
+      ports: [80, "8080:80"]
+      env:
+        BUILD_NUMBER: 104
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          check-latest: false
+        env:
+          BUILD_TIMEOUT: 2.5
+          BUILD_DATE: 2026-01-01
+          EMPTY:
+          BUILD_PROFILE: ${{ vars.BUILD_PROFILE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 1
+          name: ${{ vars.ARTIFACT_NAME }}
+"""
+    )
+
+    assert workflow.trigger_events == ["workflow_dispatch", "repository_dispatch"]
+    [job] = workflow.workflow_job_rows()
+    assert job["job_key"] == "validate"
+    assert job["container"] == "node:24"
+
+    setup, upload = workflow.workflow_step_rows()
+    assert setup["with_args"] == {"node-version": "24", "check-latest": "false"}
+    assert setup["contents"]["env"] == {
+        "BUILD_TIMEOUT": "2.5",
+        "BUILD_DATE": "2026-01-01",
+        "EMPTY": "",
+        "BUILD_PROFILE": "${{ vars.BUILD_PROFILE }}",
+    }
+    assert setup["variable_references"] == [
+        {"name": "BUILD_PROFILE", "context": "env:BUILD_PROFILE"}
+    ]
+    assert upload["with_args"] == {
+        "retention-days": "1",
+        "name": "${{ vars.ARTIFACT_NAME }}",
+    }
+    assert upload["variable_references"] == [
+        {"name": "ARTIFACT_NAME", "context": "with:name"}
+    ]
+
+
+def test_workflow_preserves_reusable_inputs_secret_declarations_and_dependencies() -> None:
+    workflow = _workflow_from_yaml(
+        b"""on:
+  workflow_dispatch:
+  push:
+    tags: [v**]
+jobs:
+  build:
+    uses: example/shared/.github/workflows/build.yml@main
+    secrets:
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  publish:
+    uses: example/shared/.github/workflows/publish.yml@main
+    needs: [build]
+    secrets: inherit
+    with:
+      environment: ${{ needs.build.outputs.environment }}
+      edition: ${{ vars.EDITION }}
+      retries: 2
+"""
+    )
+
+    assert workflow.trigger_events == ["workflow_dispatch", "push"]
+    assert workflow.document is not None
+    assert workflow.document.jobs["publish"].secrets == "inherit"
+    assert workflow.document.jobs["publish"].with_ == {
+        "environment": "${{ needs.build.outputs.environment }}",
+        "edition": "${{ vars.EDITION }}",
+        "retries": 2,
+    }
+    build, publish = workflow.workflow_job_rows()
+    assert build["secret_references"] == [
+        {"name": "DEPLOY_KEY", "context": "secrets:DEPLOY_KEY"}
+    ]
+    assert publish["uses_reusable"] == "example/shared/.github/workflows/publish.yml@main"
+    assert publish["dependency_node_ids"] == [build["node_id"]]
+    assert publish["variable_references"] == [{"name": "EDITION", "context": "with:edition"}]
+    assert publish["environment"] is None
+    assert workflow.workflow_step_rows() == []
+
+
+def test_unparseable_workflows_log_locations_without_mapping_keys_or_values(caplog) -> None:
+    invalid_model = _workflow_from_yaml(
+        b"""permissions:
+  private-scope: [do-not-log-this-value]
+jobs:
+  private-job:
+    steps:
+      - with:
+          private-input: [do-not-log-this-value]
+      - env:
+          12345: [do-not-log-this-value]
+"""
+    )
+    invalid_yaml = _workflow_from_yaml(b"jobs: [do-not-log-this-value")
+    for workflow in (invalid_model, invalid_yaml):
+        assert workflow.document is None
+        assert workflow.workflow_job_rows() == []
+        assert workflow.workflow_step_rows() == []
+
+    warnings = [record.getMessage() for record in caplog.records]
+    assert len(warnings) == 2
+    assert all(".github/workflows/workflow.yml in org/repo" in message for message in warnings)
+    assert "('permissions',)" in warnings[0]
+    assert "('jobs', '<job>', 'steps', 0, 'with')" in warnings[0]
+    assert "('jobs', '<job>', 'steps', 1, 'env')" in warnings[0]
+    assert "line 1, column" in warnings[1]
+    for private_data in (
+        "private-scope",
+        "private-job",
+        "private-input",
+        "12345",
+        "do-not-log-this-value",
+    ):
+        assert private_data not in caplog.text
+
+
 def test_workflow_job_rows_preserve_runs_on_selector_shape() -> None:
     workflow = _workflow_from_yaml(
         b"""jobs:
