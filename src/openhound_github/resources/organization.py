@@ -1414,9 +1414,9 @@ def repositories_graphql(ctx: SourceContext):
     for org in ctx.organizations:
         client, graphql_path = _graphql_client_for_org(ctx, org.org_name)
         inventory = _rest_repositories_for_org(ctx, org)
-        repository_ids = list(
-            dict.fromkeys(repo["node_id"] for repo in inventory if repo.get("node_id"))
-        )
+        repositories_by_node_id = {
+            repo["node_id"]: repo for repo in inventory if repo.get("node_id")
+        }
         for repo in inventory:
             if not repo.get("node_id"):
                 logger.error(
@@ -1424,13 +1424,13 @@ def repositories_graphql(ctx: SourceContext):
                     repo.get("full_name", org.org_name),
                 )
         names = {
-            repo.get("node_id"): repo.get("full_name", repo.get("name"))
-            for repo in inventory
+            node_id: repo.get("full_name", repo.get("name"))
+            for node_id, repo in repositories_by_node_id.items()
         }
         for repo in graphql_repository_batches(
             client,
             query=REPO_REFS_QUERY,
-            repository_ids=repository_ids,
+            repository_ids=list(repositories_by_node_id),
             graphql_path=graphql_path,
             org_name=org.org_name,
             repository_names=names,
@@ -1445,6 +1445,9 @@ def repositories_graphql(ctx: SourceContext):
             refs = repo_record.get("refs") or {}
             yield {
                 **repo_record,
+                "database_id": repositories_by_node_id.get(repo_record["id"], {}).get(
+                    "id"
+                ),
                 "branch_ruleset_count": branch_rulesets.get("totalCount"),
                 "branch_count": refs.get("totalCount"),
                 "environment_count": environments.get("totalCount"),
@@ -2220,6 +2223,7 @@ def repository_deploy_keys(repo: RepositoryQL, ctx: SourceContext):
                     "org_login": repo.org_login,
                     "repository_name": full_name,
                     "repository_node_id": repo.id,
+                    "repository_database_id": repo.database_id,
                 }
     except Exception as e:
         logger.error(

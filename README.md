@@ -451,6 +451,12 @@ The collector runs successfully with the documented read-only permission set. So
 
 If these optional permissions are not granted, OpenHound skips the affected resources and continues collecting the rest of the GitHub environment.
 
+Deploy key object IDs are derived from the repository database ID and deploy key
+ID. Re-conversion changes previously exported deploy key object IDs. Older
+collections can be re-converted when their repository node IDs use the
+recognized `R_` encoding. Recollect repositories whose keys are skipped because
+the repository database ID cannot be resolved.
+
 ### Selected GitHub App installation repositories
 
 For organization installations limited to selected repositories, the collector

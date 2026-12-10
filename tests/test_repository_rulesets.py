@@ -25,7 +25,7 @@ class _FakeClient:
         self.request_variables: list[dict[str, object]] = []
 
     def paginate(self, path, **kwargs):
-        return iter([[{"node_id": "R_1", "name": "repo", "full_name": "org/repo"}]])
+        return iter([[{"id": 1296269, "node_id": "R_1", "name": "repo", "full_name": "org/repo"}]])
 
     def post(self, path: str, *, json: dict[str, object]):
         self.request_paths.append(path)
@@ -171,6 +171,7 @@ def test_repositories_graphql_flattens_repository_counts() -> None:
         {
             "id": "R_1",
             "name": "repo",
+            "database_id": 1296269,
             "refs": {
                 "totalCount": 7,
                 "nodes": [],

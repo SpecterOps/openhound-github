@@ -186,6 +186,7 @@ class RepositoryQL(BaseModel):
 
     # Additional
     org_login: str
+    database_id: int | None = None
 
 
 @app.asset(
