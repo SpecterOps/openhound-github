@@ -294,6 +294,9 @@ query RepoRefs($ids: [ID!]!, $branch_count: Int!) {
             branchRulesets: rulesets(first: 1, includeParents: true, targets: [BRANCH]) {
                 totalCount
             }
+            branchProtectionRules(first: 1) {
+                totalCount
+            }
             refs(first: $branch_count, refPrefix: "refs/heads/") {
                 totalCount
                 nodes {

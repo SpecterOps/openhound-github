@@ -180,12 +180,14 @@ class RepositoryQL(BaseModel):
     name: str
     refs: Ref
     branch_ruleset_count: int | None = None
+    branch_protection_rule_count: int | None = None
     branch_count: int | None = None
     environment_count: int | None = None
     deploy_key_count: int | None = None
 
     # Additional
     org_login: str
+    database_id: int | None = None
 
 
 @app.asset(

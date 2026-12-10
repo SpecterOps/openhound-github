@@ -1001,6 +1001,42 @@ class GithubLookup(LookupManager):
         )
 
     @lru_cache
+    def deploy_key_branch_targets(
+        self, repository_node_id: str
+    ) -> tuple[bool, tuple[str, ...]]:
+        """Resolve conservative branch capabilities without deploy key bypass authority."""
+        if self.repository_branch_ruleset_count(repository_node_id) != 0:
+            return False, ()
+
+        # Branch refs can miss classic rules that match only future branch names.
+        rows = self._find_all_objects(
+            f"""SELECT DISTINCT eligible.repository_node_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM {self.schema}.repositories_graphql repo
+                WHERE repo.id = evidence.repository_node_id
+                  AND repo.branch_protection_rule_count = (
+                      SELECT count(DISTINCT rule.id)
+                      FROM {self.schema}.branch_protection_rules rule
+                      WHERE rule.repository_node_id = repo.id
+                        AND rule.pattern IS NOT NULL
+                        AND rule.blocks_creations IS NOT NULL
+                        AND rule.restricts_pushes IS NOT NULL
+                  )
+            ), branch.id
+            FROM {self.schema}.repositories_with_branch_creation_evidence evidence
+            LEFT JOIN {self.schema}.repositories_allowing_branch_creation eligible
+              ON eligible.repository_node_id = evidence.repository_node_id
+            LEFT JOIN {self.schema}.branches branch
+              ON branch.repository_node_id = evidence.repository_node_id
+             AND branch.branch_protection_rule IS NULL
+            WHERE evidence.repository_node_id = ?
+            ORDER BY branch.id""",
+            [repository_node_id],
+        )
+        if not rows:
+            return False, ()
+        return rows[0][0], tuple(branch_id for _, branch_id in rows if branch_id)
+
+    @lru_cache
     def branch_creation_scope_available(self, org_login: str, org_node_id: str) -> bool:
         return self.canonical_scope_is_collected(
             org_login, org_node_id, "repository_branch_creation", "unrestricted"

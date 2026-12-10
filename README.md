@@ -451,6 +451,41 @@ The collector runs successfully with the documented read-only permission set. So
 
 If these optional permissions are not granted, OpenHound skips the affected resources and continues collecting the rest of the GitHub environment.
 
+Deploy key object IDs are derived from the repository database ID and deploy key
+ID. Re-conversion changes previously exported deploy key object IDs. Older
+collections can be re-converted when their repository node IDs use the
+recognized `R_` encoding. Recollect repositories whose keys are skipped because
+the repository database ID cannot be resolved.
+Recollect to generate branch capability edges from deploy keys. Collections
+made before repository-ID-based key collection can still provide inventory.
+
+#### Replace legacy deploy keys in BloodHound
+
+Additive imports can leave legacy `GH_DeployKey` nodes alongside their replacements.
+The collector does not create aliases. Update saved queries and external references
+that use a legacy object ID to the corresponding `GH_DK_` ID.
+
+1. Pause scheduled GitHub jobs and wait for active imports and analysis to finish.
+   Keep the previous complete GitHub export for rollback, and prepare a complete
+   export with the updated collector or plan to recollect every affected GitHub
+   environment. The cleanup applies to the entire `GitHub` source, across all its
+   environments in the tenant.
+2. In BloodHound Database Management, delete collected graph data for the `GitHub`
+   source only. Wait for deletion to finish, then import the complete replacement
+   export or run the planned collections. Wait for ingest and analysis to finish.
+   See [BloodHound source-scoped data deletion](https://github.com/SpecterOps/BloodHound/blob/main/packages/go/openapi/src/paths/data-quality.clear-database.yaml).
+3. In Cypher Search, find `GH_DeployKey` nodes by `repository_id` and `github_id`
+   for sampled keys from the export. Confirm that each key has exactly one node
+   with the expected new `objectid` and that its old `objectid` is absent. Check
+   the import and analysis status for every affected environment before resuming
+   scheduled jobs.
+
+After an interrupted import, wait for the failed or canceled job to settle,
+then repeat the source cleanup and import the full replacement. To roll back,
+use the same cleanup and import the saved previous export. Verify that sampled
+keys have their previous IDs and that the replacement IDs are absent before
+resuming jobs with the previous collector version.
+
 ### Selected GitHub App installation repositories
 
 For organization installations limited to selected repositories, the collector

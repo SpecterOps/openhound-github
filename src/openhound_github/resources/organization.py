@@ -1414,9 +1414,9 @@ def repositories_graphql(ctx: SourceContext):
     for org in ctx.organizations:
         client, graphql_path = _graphql_client_for_org(ctx, org.org_name)
         inventory = _rest_repositories_for_org(ctx, org)
-        repository_ids = list(
-            dict.fromkeys(repo["node_id"] for repo in inventory if repo.get("node_id"))
-        )
+        repositories_by_node_id = {
+            repo["node_id"]: repo for repo in inventory if repo.get("node_id")
+        }
         for repo in inventory:
             if not repo.get("node_id"):
                 logger.error(
@@ -1424,13 +1424,13 @@ def repositories_graphql(ctx: SourceContext):
                     repo.get("full_name", org.org_name),
                 )
         names = {
-            repo.get("node_id"): repo.get("full_name", repo.get("name"))
-            for repo in inventory
+            node_id: repo.get("full_name", repo.get("name"))
+            for node_id, repo in repositories_by_node_id.items()
         }
         for repo in graphql_repository_batches(
             client,
             query=REPO_REFS_QUERY,
-            repository_ids=repository_ids,
+            repository_ids=list(repositories_by_node_id),
             graphql_path=graphql_path,
             org_name=org.org_name,
             repository_names=names,
@@ -1440,12 +1440,21 @@ def repositories_graphql(ctx: SourceContext):
         ):
             repo_record = {**repo}
             branch_rulesets = repo_record.pop("branchRulesets", None) or {}
+            branch_protection_rules = (
+                repo_record.pop("branchProtectionRules", None) or {}
+            )
             environments = repo_record.pop("environments", None) or {}
             deploy_keys = repo_record.pop("deployKeys", None) or {}
             refs = repo_record.get("refs") or {}
             yield {
                 **repo_record,
+                "database_id": repositories_by_node_id.get(repo_record["id"], {}).get(
+                    "id"
+                ),
                 "branch_ruleset_count": branch_rulesets.get("totalCount"),
+                "branch_protection_rule_count": branch_protection_rules.get(
+                    "totalCount"
+                ),
                 "branch_count": refs.get("totalCount"),
                 "environment_count": environments.get("totalCount"),
                 "deploy_key_count": deploy_keys.get("totalCount"),
@@ -2207,20 +2216,40 @@ def repository_deploy_keys(repo: RepositoryQL, ctx: SourceContext):
     if repo.deploy_key_count == 0:
         return
 
-    client = _client_for_org(ctx, repo.org_login)
     full_name = f"{repo.org_login}/{repo.name}"
+    if repo.database_id is None or repo.database_id <= 0:
+        logger.warning(
+            "Skipping deploy keys for '%s': missing repository database ID", full_name
+        )
+        return
+
+    client = _client_for_org(ctx, repo.org_login)
+    path = f"/repositories/{repo.database_id}/keys"
 
     try:
-        for page in client.paginate(
-            f"/repos/{full_name}/keys", params={"per_page": 100}
-        ):
-            for deploy_key in page:
+        page = 1
+        while True:
+            # Keep every page on the ID route, even if GitHub supplies a name-based link.
+            response = client.get(
+                path, params={"per_page": 100, "page": page}, allow_redirects=False
+            )
+            if response.is_redirect:
+                logger.warning(
+                    "Skipping redirected deploy key page for '%s'", full_name
+                )
+                return
+            for deploy_key in response.json():
                 yield {
                     **deploy_key,
                     "org_login": repo.org_login,
                     "repository_name": full_name,
                     "repository_node_id": repo.id,
+                    "repository_database_id": repo.database_id,
+                    "repository_identity_verified": True,
                 }
+            if "next" not in response.links:
+                return
+            page += 1
     except Exception as e:
         logger.error(
             f"Error in resource 'repository_deploy_keys' processing repository '{full_name}': {e}",

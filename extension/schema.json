@@ -1147,7 +1147,7 @@
           "title": "Description",
           "position": 1,
           "markdown": {
-            "content": "## Overview\n\nRepresents a repository-scoped SSH deploy key that grants read-only or read-write access to repository contents. Deploy keys are linked to their containing repository and, when GitHub exposes the actor, the user who added them."
+            "content": "## Overview\n\nRepresents a repository-scoped SSH deploy key that grants read-only or read-write access to repository contents. Deploy keys are linked to their containing repository and, when GitHub exposes the actor, the user who added them.\n\nThe permissions_repository property records the key's repository permissions. Enabled writable keys can have branch creation and branch write edges when collected branch policy supports them."
           }
         },
         "inbound_traversable_relationships": {
@@ -1161,14 +1161,14 @@
           "title": "Outbound Traversable GH Relationships",
           "position": 3,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_DeployKey {objectid: '%s'})\\nWHERE false\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_DeployKey {objectid: '%s'})-[:GH_CanCreateBranch|GH_CanWriteBranch]->()\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View direct outbound relationships in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "repository_context": {
           "title": "Repository Context",
           "position": 4,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_DeployKey {objectid: '%s'})-[:GH_CanAccess]->(:GH_Repository)\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View the repository accessible through this deploy key in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_DeployKey {objectid: '%s'})-[:GH_CanAccess]->(:GH_Repository)\\nRETURN p\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View the repository associated with this deploy key in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "added_by": {
@@ -2477,12 +2477,12 @@
     },
     {
       "name": "GH_CanWriteBranch",
-      "description": "[Repository - Computed] Role can push to this branch after evaluating branch protection rules, push restrictions, and bypass allowances",
+      "description": "[Repository - Computed] Role or deploy key can push to this branch based on collected branch protection and applicable bypass evidence",
       "is_traversable": true
     },
     {
       "name": "GH_CanCreateBranch",
-      "description": "[Computed] Role, App installation, or fine-grained PAT can create freely named branches in a repository, directly or through a repository capability scope",
+      "description": "[Computed] Role, App installation, fine-grained PAT, or deploy key can create freely named branches in a repository, directly or through a repository capability scope",
       "is_traversable": true
     },
     {

@@ -25,7 +25,7 @@ class _FakeClient:
         self.request_variables: list[dict[str, object]] = []
 
     def paginate(self, path, **kwargs):
-        return iter([[{"node_id": "R_1", "name": "repo", "full_name": "org/repo"}]])
+        return iter([[{"id": 1296269, "node_id": "R_1", "name": "repo", "full_name": "org/repo"}]])
 
     def post(self, path: str, *, json: dict[str, object]):
         self.request_paths.append(path)
@@ -72,6 +72,7 @@ def _repository_page_data(
     repository_name: str,
     *,
     branch_ruleset_count: int | None = None,
+    branch_protection_rule_count: int | None = None,
     branch_count: int | None = None,
     environment_count: int | None = None,
     deploy_key_count: int | None = None,
@@ -84,6 +85,7 @@ def _repository_page_data(
                 "id": repository_id,
                 "name": repository_name,
                 "branchRulesets": {"totalCount": branch_ruleset_count},
+                "branchProtectionRules": {"totalCount": branch_protection_rule_count},
                 "refs": {
                     "totalCount": branch_count,
                     "nodes": [],
@@ -154,6 +156,7 @@ def test_repositories_graphql_flattens_repository_counts() -> None:
                 "R_1",
                 "repo",
                 branch_ruleset_count=2,
+                branch_protection_rule_count=4,
                 branch_count=7,
                 environment_count=3,
                 deploy_key_count=2,
@@ -171,12 +174,14 @@ def test_repositories_graphql_flattens_repository_counts() -> None:
         {
             "id": "R_1",
             "name": "repo",
+            "database_id": 1296269,
             "refs": {
                 "totalCount": 7,
                 "nodes": [],
                 "pageInfo": {"endCursor": None, "hasNextPage": False},
             },
             "branch_ruleset_count": 2,
+            "branch_protection_rule_count": 4,
             "branch_count": 7,
             "environment_count": 3,
             "deploy_key_count": 2,
