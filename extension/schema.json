@@ -2,7 +2,7 @@
   "schema": {
     "name": "SOGitHub",
     "display_name": "GitHub Extension (by SpecterOps)",
-    "version": "v1.5.2",
+    "version": "v1.5.3",
     "namespace": "GH"
   },
   "node_kinds": [
