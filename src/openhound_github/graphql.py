@@ -285,6 +285,18 @@ query TeamMembersOverflow($login: String!, $slug: String!, $count: Int!, $after:
 }
 """
 
+RULESET_BYPASS_COUNT_QUERY = """
+query RulesetBypassCount($repositoryId: ID!, $rulesetId: Int!) {
+    node(id: $repositoryId) {
+        ... on Repository {
+            ruleset(databaseId: $rulesetId, includeParents: true) {
+                bypassActors(first: 1) { totalCount }
+            }
+        }
+    }
+}
+"""
+
 REPO_REFS_QUERY = """
 query RepoRefs($ids: [ID!]!, $branch_count: Int!) {
     nodes(ids: $ids) {

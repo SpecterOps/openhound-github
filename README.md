@@ -191,6 +191,26 @@ collections without the scope record use direct repository edges instead.
 Archived or disabled repositories are excluded. Repository access scopes retain
 their existing meaning, and no branch-write or deployment capability is implied.
 
+### Branch ruleset inventory
+
+Branch ruleset inventory is collected for repositories with a positive
+`branch_ruleset_count`, including rulesets inherited from a parent organization or
+enterprise. A ruleset carries `GH_Ruleset` and, when the source is a repository
+or organization, also carries `GH_RepoRuleset` or `GH_OrgRuleset` respectively.
+Ruleset nodes record the applicable repository IDs and preserve
+conditions, rules, and bypass actors as JSON properties when available. GitHub
+may omit bypass actors depending on the caller's permissions. In that case,
+the collector uses repository-scoped GraphQL to request `bypass_actor_count`.
+The count can be available while actor identities are hidden. `GH_Contains`
+identifies the collected repository or organization that defines the policy.
+`GH_AppliesTo` links the ruleset to each repository returned by GitHub. Recollect
+and update the extension schema to see rulesets in BloodHound. Conversion matches
+active ruleset ref conditions against collected branches and exports
+`GH_ProtectedBy` edges. `GH_BypassRuleset`
+records configured bypasses for resolved users, teams, and GitHub Apps and
+preserves the bypass mode. Category-level and unresolved actors remain in the
+ruleset's `bypass_actors` property when GitHub provides it.
+
 ### Fine-grained PAT identities
 
 PATs, PAT requests, and their repository-access edges are skipped with a warning
