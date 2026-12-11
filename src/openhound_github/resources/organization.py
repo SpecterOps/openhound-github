@@ -19,6 +19,7 @@ from openhound_github.graphql import (
     PROTECTION_RULES_QUERY,
     REF_OVERFLOW_QUERY,
     REPO_REFS_QUERY,
+    RULESET_BYPASS_COUNT_QUERY,
     SAML_IDENTITIES_QUERY,
     SAML_QUERY,
     TEAM_MEMBERS_OVERFLOW_QUERY,
@@ -46,6 +47,7 @@ from openhound_github.models.app_owner import AppOwner
 from openhound_github.models.role_permission_catalog import (
     RolePermissionCatalog, RolePermissionDefinition,
 )
+from openhound_github.models.ruleset import Ruleset
 from openhound_github.resources.branch_protection_helpers import (
     ALLOWANCE_FIELDS,
     recover_branch_allowances,
@@ -1414,9 +1416,9 @@ def repositories_graphql(ctx: SourceContext):
     for org in ctx.organizations:
         client, graphql_path = _graphql_client_for_org(ctx, org.org_name)
         inventory = _rest_repositories_for_org(ctx, org)
-        repository_ids = list(
-            dict.fromkeys(repo["node_id"] for repo in inventory if repo.get("node_id"))
-        )
+        repositories_by_node_id = {
+            repo["node_id"]: repo for repo in inventory if repo.get("node_id")
+        }
         for repo in inventory:
             if not repo.get("node_id"):
                 logger.error(
@@ -1424,13 +1426,13 @@ def repositories_graphql(ctx: SourceContext):
                     repo.get("full_name", org.org_name),
                 )
         names = {
-            repo.get("node_id"): repo.get("full_name", repo.get("name"))
-            for repo in inventory
+            node_id: repo.get("full_name", repo.get("name"))
+            for node_id, repo in repositories_by_node_id.items()
         }
         for repo in graphql_repository_batches(
             client,
             query=REPO_REFS_QUERY,
-            repository_ids=repository_ids,
+            repository_ids=list(repositories_by_node_id),
             graphql_path=graphql_path,
             org_name=org.org_name,
             repository_names=names,
@@ -1445,6 +1447,9 @@ def repositories_graphql(ctx: SourceContext):
             refs = repo_record.get("refs") or {}
             yield {
                 **repo_record,
+                "database_id": repositories_by_node_id.get(repo_record["id"], {}).get(
+                    "id"
+                ),
                 "branch_ruleset_count": branch_rulesets.get("totalCount"),
                 "branch_count": refs.get("totalCount"),
                 "environment_count": environments.get("totalCount"),
@@ -2201,6 +2206,139 @@ def repository_variables(repo: Repository, ctx: SourceContext):
             }
 
 
+def _ruleset_bypass_count(
+    repo: RepositoryQL, ctx: SourceContext, github_id: int
+) -> int | None:
+    client, path = _graphql_client_for_org(ctx, repo.org_login)
+    try:
+        response = client.post(
+            path,
+            json={
+                "query": RULESET_BYPASS_COUNT_QUERY,
+                "variables": {"repositoryId": repo.id, "rulesetId": github_id},
+            },
+        )
+        if response.status_code == 200:
+            result = response.json()
+            if isinstance(result, dict) and not result.get("errors"):
+                for field in ("data", "node", "ruleset", "bypassActors", "totalCount"):
+                    result = result.get(field) if isinstance(result, dict) else None
+                if type(result) is int and result >= 0:
+                    return result
+    except (requests.RequestException, ValueError):
+        pass
+    logger.warning(
+        "Unable to fetch bypass actor count for ruleset %s on repository %s",
+        github_id,
+        repo.id,
+    )
+    return None
+
+
+@app.transformer(name="repository_rulesets", columns=Ruleset)
+def repository_rulesets(
+    repo: RepositoryQL, ctx: SourceContext, fetched: set[str], bypass_checked: set[str]
+):
+    """Collect branch ruleset applicability and fetch each policy once per run."""
+    if repo.branch_ruleset_count is None or repo.branch_ruleset_count <= 0:
+        return
+    if repo.database_id is None or repo.database_id <= 0:
+        logger.warning(
+            "Skipping rulesets for repository %s: missing database ID", repo.id
+        )
+        return
+
+    client = _client_for_org(ctx, repo.org_login)
+    path = f"/repositories/{repo.database_id}/rulesets"
+    seen = set()
+    page = 1
+    try:
+        while True:
+            response = client.get(
+                path,
+                params={
+                    "includes_parents": "true",
+                    "targets": "branch",
+                    "per_page": 100,
+                    "page": page,
+                },
+                allow_redirects=False,
+            )
+            if response.status_code != 200:
+                raise ValueError("Unexpected ruleset list response")
+            summaries = response.json()
+            if not isinstance(summaries, list):
+                logger.warning(
+                    "Invalid ruleset list response for repository %s", repo.id
+                )
+                return
+            for summary in summaries:
+                github_id = summary.get("id") if isinstance(summary, dict) else None
+                if (
+                    type(github_id) is not int
+                    or github_id <= 0
+                    or not isinstance(summary.get("name"), str)
+                ):
+                    logger.warning(
+                        "Skipping invalid ruleset summary for repository %s", repo.id
+                    )
+                    continue
+                if github_id in seen or summary.get("target", "branch") != "branch":
+                    continue
+                seen.add(github_id)
+                ruleset_id = f"github:{ctx.github_deployment_id}:ruleset:{github_id}"
+                details = None
+                if ruleset_id not in fetched:
+                    try:
+                        detail_response = client.get(
+                            f"{path}/{github_id}",
+                            params={"includes_parents": "true"},
+                            allow_redirects=False,
+                        )
+                        if detail_response.status_code != 200:
+                            raise ValueError("Unexpected ruleset detail response")
+                        payload = detail_response.json()
+                        if (
+                            not isinstance(payload, dict)
+                            or payload.get("id") != github_id
+                            or not isinstance(payload.get("rules"), list)
+                        ):
+                            raise ValueError("Invalid ruleset detail response")
+                        if payload.get("target", "branch") != "branch":
+                            continue
+                        details = {**summary, **payload}
+                        fetched.add(ruleset_id)
+                    except (requests.RequestException, ValueError) as exc:
+                        logger.warning(
+                            "Unable to fetch ruleset %s for repository %s (%s)",
+                            github_id,
+                            repo.id,
+                            type(exc).__name__,
+                        )
+                bypass_actor_count = None
+                if ruleset_id not in bypass_checked:
+                    bypass_checked.add(ruleset_id)
+                    if not isinstance((details or summary).get("bypass_actors"), list):
+                        bypass_actor_count = _ruleset_bypass_count(repo, ctx, github_id)
+                yield {
+                    "ruleset_id": ruleset_id,
+                    "github_id": github_id,
+                    "repository_node_id": repo.id,
+                    "summary": summary,
+                    "details": details,
+                    "bypass_actor_count": bypass_actor_count,
+                }
+            if "next" not in response.links:
+                return
+            page += 1
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning(
+            "Unable to list rulesets for repository %s (%s)",
+            repo.id,
+            type(exc).__name__,
+        )
+
+
 @app.transformer(name="repository_deploy_keys", columns=DeployKey, parallelized=True)
 def repository_deploy_keys(repo: RepositoryQL, ctx: SourceContext):
     """Fetch repository deploy keys, including keys disabled by organization policy."""
@@ -2799,6 +2937,8 @@ def organization_resources(ctx: SourceContext):
         org_scim_organizations_resource | scim_users(ctx),
         repositories_graphql_resource,
         repositories_graphql_resource | repository_deploy_keys(ctx),
+        repositories_graphql_resource
+        | repository_rulesets(ctx, fetched=set(), bypass_checked=set()),
         repositories_graphql_resource | branches(ctx),
         branch_prot_rules_resource,
         secret_scanning_alerts(ctx),

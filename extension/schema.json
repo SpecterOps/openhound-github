@@ -508,7 +508,7 @@
           "title": "Branches and Protections",
           "position": 7,
           "markdown": {
-            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_Repository {objectid: '%s'})-[:GH_Contains]->(branch:GH_Branch)\\nOPTIONAL MATCH p1 = (branch)<-[:GH_ProtectedBy]-(:GH_BranchProtectionRule)\\nRETURN p, p1\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View branches and protection rules in this repository in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
+            "content": "{{ $objectID := .Properties.objectid | default \"\" | trim }}\n{{ $escapedObjectID := $objectID | replace \"\\\\\" \"\\\\\\\\\" | replace \"'\" \"\\\\'\" }}\n{{ if ne $objectID \"\" }}\n{{ $query := printf \"MATCH p = (selected:GH_Repository {objectid: '%s'})-[:GH_Contains]->(branch:GH_Branch)\\nOPTIONAL MATCH p1 = (branch)<-[:GH_ProtectedBy]-(policy)\\nWHERE policy:GH_BranchProtectionRule OR policy:GH_Ruleset\\nRETURN p, p1\\nLIMIT 500\" $escapedObjectID }}\n{{ $encodedQuery := $query | b64enc | urlquery }}\n[View branches, classic protection rules, and active rulesets in Explore](/ui/explore?exploreSearchTab=cypher&searchType=cypher&cypherSearch={{ $encodedQuery }})\n{{ else }}\nExplore navigation is unavailable because this object has no stable identifier.\n{{ end }}"
           }
         },
         "runner_and_environment_exposure": {
@@ -679,6 +679,39 @@
           }
         }
       }
+    },
+    {
+      "name": "GH_Ruleset",
+      "display_name": "GitHub Ruleset",
+      "description": "A branch ruleset configured on a GitHub repository, organization, or enterprise",
+      "is_display_kind": false,
+      "icon": "shield",
+      "color": "#FFB347",
+      "info": {
+        "description": {
+          "title": "Description",
+          "position": 1,
+          "markdown": {
+            "content": "## Overview\n\nRepresents a GitHub branch ruleset and the collected repositories it applies to. The node records the source, enforcement status, ref conditions, and individual rules with their parameters. GitHub can omit bypass actors based on the caller's access."
+          }
+        }
+      }
+    },
+    {
+      "name": "GH_RepoRuleset",
+      "display_name": "GitHub Repository Ruleset",
+      "description": "A branch ruleset defined on a GitHub repository",
+      "is_display_kind": true,
+      "icon": "shield",
+      "color": "#FFB347"
+    },
+    {
+      "name": "GH_OrgRuleset",
+      "display_name": "GitHub Organization Ruleset",
+      "description": "A branch ruleset defined on a GitHub organization",
+      "is_display_kind": true,
+      "icon": "shield",
+      "color": "#FFB347"
     },
     {
       "name": "GH_OrgRole",
@@ -2058,6 +2091,16 @@
       "is_traversable": false
     },
     {
+      "name": "GH_AppliesTo",
+      "description": "GitHub lists this ruleset as applicable to the repository",
+      "is_traversable": false
+    },
+    {
+      "name": "GH_BypassRuleset",
+      "description": "GitHub lists this actor as a ruleset bypass actor",
+      "is_traversable": false
+    },
+    {
       "name": "GH_ScopedTo",
       "description": "Reusable scope applies to a repository, organization runner group, organization secret, or organization variable",
       "is_traversable": true
@@ -2402,7 +2445,7 @@
     },
     {
       "name": "GH_ProtectedBy",
-      "description": "Branch protection rule protects this branch",
+      "description": "A classic branch protection rule or active ruleset protects this branch",
       "is_traversable": false
     },
     {

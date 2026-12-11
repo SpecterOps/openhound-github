@@ -65,6 +65,7 @@ def preproc(ctx: PreProcContext):
         "repositories": "repositories",
         "scopes": "scopes",
         "repositories_graphql": "repositories_graphql",
+        "repository_rulesets": "repository_rulesets",
         "branch_protection_rules": "branch_protection_rules",
         "branch_push_allowances": "branch_push_allowances",
         "branch_pr_bypass_allowances": "branch_pr_bypass_allowances",
