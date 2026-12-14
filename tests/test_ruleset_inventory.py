@@ -32,7 +32,10 @@ def _repo(repo_id, count):
     )
 
 
-def test_collect_and_consolidate_branch_rulesets(caplog):
+@pytest.mark.parametrize(
+    ("rest_actors", "expected_count"), [(False, 2), (False, 0), (True, 1)]
+)
+def test_collect_and_consolidate_branch_rulesets(caplog, rest_actors, expected_count):
     shared = {
         "id": 10,
         "name": "Shared",
@@ -63,13 +66,19 @@ def test_collect_and_consolidate_branch_rulesets(caplog):
     local_rules = [
         {"type": "pull_request", "parameters": {"required_approving_review_count": 2}}
     ]
+    shared_detail = {
+        **shared,
+        "rules": [{"type": "non_fast_forward"}],
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+    }
+    actors = [{"actor_type": "OrganizationAdmin", "actor_id": None}]
     responses = {
         ("/repositories/1/rulesets", 1): (
             [shared, local, {"id": 13, "name": "Tag", "target": "tag"}],
             True,
         ),
         ("/repositories/1/rulesets", 2): ([unavailable, missing_node_id], False),
-        ("/repositories/1/rulesets/10", None): (requests.HTTPError("denied"), False),
+        ("/repositories/1/rulesets/10", None): (shared_detail, False),
         ("/repositories/1/rulesets/11", None): (
             {
                 **local,
@@ -89,13 +98,9 @@ def test_collect_and_consolidate_branch_rulesets(caplog):
         ),
         ("/repositories/2/rulesets", 1): ([shared], False),
         ("/repositories/2/rulesets/10", None): (
-            {
-                **shared,
-                "rules": [{"type": "non_fast_forward"}],
-                "conditions": {
-                    "ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}
-                },
-            },
+            {**shared_detail, "bypass_actors": actors}
+            if rest_actors
+            else requests.HTTPError("unavailable"),
             False,
         ),
         ("/repositories/3/rulesets", 1): ([{**shared, "node_id": "RRS_shared"}], False),
@@ -127,11 +132,13 @@ def test_collect_and_consolidate_branch_rulesets(caplog):
         assert "includeParents: true" in json["query"]
         args = json["variables"]
         graphql_calls.append((args["repositoryId"], args["rulesetId"]))
-        if args["rulesetId"] == 12:
+        if args["repositoryId"] == "R_1":
             payload = {"data": {"node": None}, "errors": [{"type": "FORBIDDEN"}]}
         else:
             payload = {
-                "data": {"node": {"ruleset": {"bypassActors": {"totalCount": 2}}}}
+                "data": {
+                    "node": {"ruleset": {"bypassActors": {"totalCount": expected_count}}}
+                }
             }
         return SimpleNamespace(status_code=200, json=lambda: payload)
 
@@ -144,10 +151,13 @@ def test_collect_and_consolidate_branch_rulesets(caplog):
         name="test_repositories",
     )
     rows = list(
-        repositories | repository_rulesets(ctx, fetched=set(), bypass_checked=set())
+        repositories | repository_rulesets(ctx, fetched={}, bypass_checked=set())
     )
     assert Counter(calls) == Counter(responses.keys())
-    assert graphql_calls == [("R_1", 10), ("R_1", 12)]
+    expected_graphql_calls = [("R_1", 10), ("R_1", 12)]
+    if not rest_actors:
+        expected_graphql_calls.append(("R_2", 10))
+    assert Counter(graphql_calls) == Counter(expected_graphql_calls)
     assert "Unable to fetch ruleset 12 for repository R_1" in caplog.text
 
     with duckdb.connect() as con:
@@ -210,8 +220,11 @@ def test_collect_and_consolidate_branch_rulesets(caplog):
     assert shared_node.repository_ids == ["R_1", "R_2", "R_3"]
     assert shared_node.details_available is True
     assert shared_node.environmentid == "O_1"
-    assert shared_node.bypass_actors is None
-    assert shared_node.bypass_actor_count == 2
+    if rest_actors:
+        assert json.loads(shared_node.bypass_actors) == actors
+    else:
+        assert shared_node.bypass_actors is None
+    assert shared_node.bypass_actor_count == expected_count
     assert json.loads(shared_node.rules) == [{"type": "non_fast_forward"}]
     local_node = nodes[11]
     assert local_node.node_id == local_node.github_node_id == "RRS_local"

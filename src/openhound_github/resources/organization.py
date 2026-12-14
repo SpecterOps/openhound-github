@@ -2237,9 +2237,12 @@ def _ruleset_bypass_count(
 
 @app.transformer(name="repository_rulesets", columns=Ruleset)
 def repository_rulesets(
-    repo: RepositoryQL, ctx: SourceContext, fetched: set[str], bypass_checked: set[str]
+    repo: RepositoryQL,
+    ctx: SourceContext,
+    fetched: dict[str, dict[str, Any]],
+    bypass_checked: set[str],
 ):
-    """Collect branch ruleset applicability and fetch each policy once per run."""
+    """Collect branch rulesets and retry incomplete enrichment across repositories."""
     if repo.branch_ruleset_count is None or repo.branch_ruleset_count <= 0:
         return
     if repo.database_id is None or repo.database_id <= 0:
@@ -2287,8 +2290,9 @@ def repository_rulesets(
                     continue
                 seen.add(github_id)
                 ruleset_id = f"github:{ctx.github_deployment_id}:ruleset:{github_id}"
+                cached_details = fetched.get(ruleset_id)
                 details = None
-                if ruleset_id not in fetched:
+                if cached_details is None or ruleset_id not in bypass_checked:
                     try:
                         detail_response = client.get(
                             f"{path}/{github_id}",
@@ -2306,8 +2310,12 @@ def repository_rulesets(
                             raise ValueError("Invalid ruleset detail response")
                         if payload.get("target", "branch") != "branch":
                             continue
-                        details = {**summary, **payload}
-                        fetched.add(ruleset_id)
+                        candidate = {**(cached_details or {}), **summary, **payload}
+                        if cached_details is None or isinstance(
+                            candidate.get("bypass_actors"), list
+                        ):
+                            details = candidate
+                            fetched[ruleset_id] = details
                     except (requests.RequestException, ValueError) as exc:
                         logger.warning(
                             "Unable to fetch ruleset %s for repository %s (%s)",
@@ -2317,9 +2325,13 @@ def repository_rulesets(
                         )
                 bypass_actor_count = None
                 if ruleset_id not in bypass_checked:
-                    bypass_checked.add(ruleset_id)
-                    if not isinstance((details or summary).get("bypass_actors"), list):
+                    policy = details or cached_details or summary
+                    if isinstance(policy.get("bypass_actors"), list):
+                        bypass_checked.add(ruleset_id)
+                    else:
                         bypass_actor_count = _ruleset_bypass_count(repo, ctx, github_id)
+                        if bypass_actor_count is not None:
+                            bypass_checked.add(ruleset_id)
                 yield {
                     "ruleset_id": ruleset_id,
                     "github_id": github_id,
@@ -2938,7 +2950,7 @@ def organization_resources(ctx: SourceContext):
         repositories_graphql_resource,
         repositories_graphql_resource | repository_deploy_keys(ctx),
         repositories_graphql_resource
-        | repository_rulesets(ctx, fetched=set(), bypass_checked=set()),
+        | repository_rulesets(ctx, fetched={}, bypass_checked=set()),
         repositories_graphql_resource | branches(ctx),
         branch_prot_rules_resource,
         secret_scanning_alerts(ctx),

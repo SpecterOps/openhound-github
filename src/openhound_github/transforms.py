@@ -769,7 +769,10 @@ def consolidate_rulesets(con: duckdb.DuckDBPyConnection, schema: str) -> None:
                    nullif(json_extract_string(summary, '$.node_id'), '') IS NULL,
                    repository_node_id
                ) AS summary,
-               first(details ORDER BY repository_node_id)
+               first(details ORDER BY
+                   (json_type(details, '$.bypass_actors') = 'ARRAY') DESC NULLS LAST,
+                   repository_node_id
+               )
                    FILTER (WHERE details IS NOT NULL) AS details,
                first(bypass_actor_count ORDER BY repository_node_id)
                    FILTER (WHERE bypass_actor_count IS NOT NULL) AS bypass_actor_count
