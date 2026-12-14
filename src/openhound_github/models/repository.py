@@ -186,6 +186,7 @@ class RepositoryQL(BaseModel):
 
     # Additional
     org_login: str
+    database_id: int | None = None
 
 
 @app.asset(
@@ -320,7 +321,11 @@ class Repository(BaseAsset):
                 deploy_key_count=deploy_key_count,
                 # secret_scanning=self.secret_scanning,
                 query_branches=f"MATCH p=(:GH_Repository {{node_id: '{rid}'}})-[:GH_Contains]->(:GH_Branch) RETURN p",
-                query_protected_branches=f"MATCH p=(:GH_Repository {{node_id: '{rid}'}})-[:GH_Contains]->(:GH_Branch)<-[:GH_ProtectedBy]-(:GH_BranchProtectionRule) RETURN p",
+                query_protected_branches=(
+                    f"MATCH p=(:GH_Repository {{node_id: '{rid}'}})"
+                    "-[:GH_Contains]->(:GH_Branch)<-[:GH_ProtectedBy]-(policy) "
+                    "WHERE policy:GH_BranchProtectionRule OR policy:GH_Ruleset RETURN p"
+                ),
                 query_branch_protection_rules=f"MATCH p=(:GH_Repository {{node_id: '{rid}'}})-[:GH_Contains]->(:GH_BranchProtectionRule) RETURN p",
                 query_roles=f"MATCH p=(:GH_RepoRole)-[*1..]->(:GH_Repository {{node_id: '{rid}'}}) RETURN p",
                 query_teams=f"MATCH p=(team)-[:GH_MemberOf|GH_HasRole*1..]->(:GH_RepoRole)-[]->(:GH_Repository {{node_id: '{rid}'}}) WHERE team:GH_Team OR team:GH_EnterpriseTeam RETURN p",

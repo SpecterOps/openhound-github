@@ -2,13 +2,14 @@
 
 ## General Information
 
-The non-traversable GH_ProtectedBy edge represents that a branch protection rule applies to a specific branch. This edge links protection rules to the branches they govern. Understanding which protections apply to a branch is critical for determining the effective access model — protections such as required reviews, status checks, and push restrictions directly impact who can modify a branch. This edge is consumed by the computed branch-access edges to determine effective push access; the computed GH_CanWriteBranch and GH_CanEditProtection edges carry traversability instead.
+The non-traversable `GH_ProtectedBy` edge links a classic branch protection rule or an active ruleset to a specific branch it governs. Ruleset edges use the collected repository scope and matching ref conditions. The existing branch capability calculations use classic branch protection data.
 
 ## Edge Schema
 
 | Source | Destination | Traversable |
 | --- | --- | --- |
 | `GH_BranchProtectionRule` | `GH_Branch` | `false` |
+| `GH_Ruleset` | `GH_Branch` | `false` |
 
 ## Diagram
 
@@ -16,5 +17,7 @@ The non-traversable GH_ProtectedBy edge represents that a branch protection rule
 graph LR
     n0["GH_BranchProtectionRule"]
     n1["GH_Branch"]
+    rs["GH_Ruleset"]
     n0 -.->|GH_ProtectedBy| n1
+    rs -.->|GH_ProtectedBy| n1
 ```
