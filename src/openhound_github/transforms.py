@@ -763,6 +763,12 @@ def consolidate_rulesets(con: duckdb.DuckDBPyConnection, schema: str) -> None:
         ALTER TABLE {schema}.repository_rulesets ADD COLUMN IF NOT EXISTS bypass_actor_count BIGINT;
 
         CREATE OR REPLACE TABLE {schema}.ruleset_inventory AS
+        WITH observations AS (
+            SELECT *,
+                   nullif(json_extract_string(summary, '$.updated_at'), '') AS summary_version,
+                   nullif(json_extract_string(details, '$.updated_at'), '') AS detail_version
+            FROM {schema}.repository_rulesets
+        )
         SELECT ruleset_id,
                list(DISTINCT repository_node_id ORDER BY repository_node_id) AS repository_ids,
                first(summary ORDER BY
@@ -776,8 +782,10 @@ def consolidate_rulesets(con: duckdb.DuckDBPyConnection, schema: str) -> None:
                    FILTER (WHERE details IS NOT NULL) AS details,
                first(bypass_actor_count ORDER BY repository_node_id)
                    FILTER (WHERE bypass_actor_count IS NOT NULL) AS bypass_actor_count
-        FROM {schema}.repository_rulesets
-        GROUP BY ruleset_id;
+        FROM observations
+        GROUP BY ruleset_id
+        HAVING min(least(summary_version, detail_version))
+            IS NOT DISTINCT FROM max(greatest(summary_version, detail_version));
     """)
 
 

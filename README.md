@@ -203,7 +203,9 @@ may omit bypass actors depending on the caller's permissions. In that case,
 the collector uses repository-scoped GraphQL to request `bypass_actor_count`.
 The count can be available while actor identities are hidden. `GH_Contains`
 identifies the collected repository or organization that defines the policy.
-`GH_AppliesTo` links the ruleset to each repository returned by GitHub. Recollect
+`GH_AppliesTo` links the ruleset to each repository returned by GitHub after that
+repository's ruleset listing completes. Conversion omits a ruleset when its
+collected summaries or details disagree on its update timestamp. Recollect
 and update the extension schema to see rulesets in BloodHound. Conversion matches
 active ruleset ref conditions against collected branches and exports
 `GH_ProtectedBy` edges. `GH_BypassRuleset`

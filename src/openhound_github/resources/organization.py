@@ -2254,6 +2254,7 @@ def repository_rulesets(
     client = _client_for_org(ctx, repo.org_login)
     path = f"/repositories/{repo.database_id}/rulesets"
     seen = set()
+    summaries = []
     page = 1
     try:
         while True:
@@ -2269,81 +2270,87 @@ def repository_rulesets(
             )
             if response.status_code != 200:
                 raise ValueError("Unexpected ruleset list response")
-            summaries = response.json()
-            if not isinstance(summaries, list):
+            batch = response.json()
+            if not isinstance(batch, list):
                 logger.warning(
                     "Invalid ruleset list response for repository %s", repo.id
                 )
                 return
-            for summary in summaries:
-                github_id = summary.get("id") if isinstance(summary, dict) else None
-                if (
-                    type(github_id) is not int
-                    or github_id <= 0
-                    or not isinstance(summary.get("name"), str)
-                ):
-                    logger.warning(
-                        "Skipping invalid ruleset summary for repository %s", repo.id
-                    )
-                    continue
-                if github_id in seen or summary.get("target", "branch") != "branch":
-                    continue
-                seen.add(github_id)
-                ruleset_id = f"github:{ctx.github_deployment_id}:ruleset:{github_id}"
-                cached_details = fetched.get(ruleset_id)
-                details = None
-                if cached_details is None or not isinstance(
-                    cached_details.get("bypass_actors"), list
-                ):
-                    try:
-                        detail_response = client.get(
-                            f"{path}/{github_id}",
-                            params={"includes_parents": "true"},
-                            allow_redirects=False,
-                        )
-                        if detail_response.status_code != 200:
-                            raise ValueError("Unexpected ruleset detail response")
-                        payload = detail_response.json()
-                        if (
-                            not isinstance(payload, dict)
-                            or payload.get("id") != github_id
-                            or not isinstance(payload.get("rules"), list)
-                        ):
-                            raise ValueError("Invalid ruleset detail response")
-                        if payload.get("target", "branch") != "branch":
-                            continue
-                        candidate = {**(cached_details or {}), **summary, **payload}
-                        if cached_details is None or isinstance(
-                            candidate.get("bypass_actors"), list
-                        ):
-                            details = candidate
-                            fetched[ruleset_id] = details
-                    except (requests.RequestException, ValueError) as exc:
-                        logger.warning(
-                            "Unable to fetch ruleset %s for repository %s (%s)",
-                            github_id,
-                            repo.id,
-                            type(exc).__name__,
-                        )
-                bypass_actor_count = None
-                policy = details or cached_details or summary
-                if ruleset_id not in bypass_counts_collected and not isinstance(
-                    policy.get("bypass_actors"), list
-                ):
-                    bypass_actor_count = _ruleset_bypass_count(repo, ctx, github_id)
-                    if bypass_actor_count is not None:
-                        bypass_counts_collected.add(ruleset_id)
-                yield {
-                    "ruleset_id": ruleset_id,
-                    "github_id": github_id,
-                    "repository_node_id": repo.id,
-                    "summary": summary,
-                    "details": details,
-                    "bypass_actor_count": bypass_actor_count,
-                }
+            summaries.extend(batch)
             if "next" not in response.links:
-                return
+                break
             page += 1
+
+        for summary in summaries:
+            github_id = summary.get("id") if isinstance(summary, dict) else None
+            if (
+                type(github_id) is not int
+                or github_id <= 0
+                or not isinstance(summary.get("name"), str)
+            ):
+                logger.warning(
+                    "Skipping invalid ruleset summary for repository %s", repo.id
+                )
+                continue
+            version = summary.get("updated_at")
+            observation = (github_id, version if isinstance(version, str) else None)
+            if observation in seen or summary.get("target", "branch") != "branch":
+                continue
+            seen.add(observation)
+            ruleset_id = f"github:{ctx.github_deployment_id}:ruleset:{github_id}"
+            cached_details = fetched.get(ruleset_id)
+            details = None
+            if cached_details is None or not isinstance(
+                cached_details.get("bypass_actors"), list
+            ):
+                try:
+                    detail_response = client.get(
+                        f"{path}/{github_id}",
+                        params={"includes_parents": "true"},
+                        allow_redirects=False,
+                    )
+                    if detail_response.status_code != 200:
+                        raise ValueError("Unexpected ruleset detail response")
+                    payload = detail_response.json()
+                    if (
+                        not isinstance(payload, dict)
+                        or payload.get("id") != github_id
+                        or not isinstance(payload.get("rules"), list)
+                    ):
+                        raise ValueError("Invalid ruleset detail response")
+                    if payload.get("target", "branch") != "branch":
+                        continue
+                    candidate = {**(cached_details or {}), **summary, **payload}
+                    if (
+                        cached_details is None
+                        or candidate.get("updated_at") != cached_details.get("updated_at")
+                        or isinstance(candidate.get("bypass_actors"), list)
+                    ):
+                        details = candidate
+                        fetched[ruleset_id] = details
+                except (requests.RequestException, ValueError) as exc:
+                    logger.warning(
+                        "Unable to fetch ruleset %s for repository %s (%s)",
+                        github_id,
+                        repo.id,
+                        type(exc).__name__,
+                    )
+            bypass_actor_count = None
+            policy = details or cached_details or summary
+            if ruleset_id not in bypass_counts_collected and not isinstance(
+                policy.get("bypass_actors"), list
+            ):
+                bypass_actor_count = _ruleset_bypass_count(repo, ctx, github_id)
+                if bypass_actor_count is not None:
+                    bypass_counts_collected.add(ruleset_id)
+            yield {
+                "ruleset_id": ruleset_id,
+                "github_id": github_id,
+                "repository_node_id": repo.id,
+                "summary": summary,
+                "details": details,
+                "bypass_actor_count": bypass_actor_count,
+            }
     except (requests.RequestException, ValueError) as exc:
         logger.warning(
             "Unable to list rulesets for repository %s (%s)",

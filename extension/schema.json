@@ -567,7 +567,7 @@
           "title": "Description",
           "position": 1,
           "markdown": {
-            "content": "## Overview\n\nRepresents a Git branch within a repository. Branch nodes capture basic branch information and whether the branch is protected. Protection rule details are stored separately on `GH_BranchProtectionRule` nodes, while post-processed `GH_CanWriteBranch` edges summarize who can effectively write the branch."
+            "content": "## Overview\n\nRepresents a Git branch within a repository. The `protected` flag records classic branch protection. Incoming `GH_ProtectedBy` edges show collected classic protections and matching active rulesets. Post-processed `GH_CanWriteBranch` edges summarize who can effectively write the branch."
           }
         },
         "inbound_traversable_relationships": {

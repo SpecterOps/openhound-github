@@ -32,6 +32,71 @@ def _repo(repo_id, count):
     )
 
 
+def test_failed_ruleset_page_discards_repository_applicability(caplog):
+    calls = []
+
+    def get(path, params, allow_redirects):
+        assert path == "/repositories/1/rulesets"
+        calls.append(params["page"])
+        if params["page"] == 2:
+            raise requests.HTTPError("page unavailable")
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: [{"id": 10, "name": "Shared", "target": "branch"}],
+            links={"next": {"url": "/repositories/1/rulesets?page=2"}},
+        )
+
+    client = SimpleNamespace(get=get)
+    ctx = SourceContext(client=client, organizations=[])
+    repositories = dlt.resource([_repo(1, 2)], name="test_repositories")
+    rows = list(
+        repositories | repository_rulesets(ctx, fetched={}, bypass_counts_collected=set())
+    )
+
+    assert calls == [1, 2]
+    assert rows == []
+    assert "Unable to list rulesets for repository R_1" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("second_summary", "detail_version", "expected"),
+    [
+        ("2026-12-13T12:00:00Z", "2026-12-13T12:00:00Z", [(["R_1", "R_2"],)]),
+        ("2026-12-14T12:00:00Z", "2026-12-13T12:00:00Z", []),
+        ("2026-12-13T12:00:00Z", "2026-12-14T12:00:00Z", []),
+    ],
+)
+def test_consolidate_rulesets_requires_consistent_versions(
+    second_summary, detail_version, expected
+):
+    with duckdb.connect() as con:
+        con.execute("CREATE SCHEMA github")
+        consolidate_rulesets(con, "github")
+        con.executemany(
+            "INSERT INTO github.repository_rulesets VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    "ruleset:10",
+                    "R_1",
+                    json.dumps({"updated_at": "2026-12-13T12:00:00Z"}),
+                    json.dumps({"updated_at": detail_version, "bypass_actors": []}),
+                    None,
+                ),
+                (
+                    "ruleset:10",
+                    "R_2",
+                    json.dumps({"updated_at": second_summary}),
+                    None,
+                    None,
+                ),
+            ],
+        )
+        consolidate_rulesets(con, "github")
+        assert con.execute(
+            "SELECT repository_ids FROM github.ruleset_inventory"
+        ).fetchall() == expected
+
+
 @pytest.mark.parametrize(
     ("rest_actors", "expected_count", "first_count_succeeds"),
     [(False, 2, False), (False, 0, False), (True, 1, False), (True, 1, True)],
