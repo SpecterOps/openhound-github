@@ -33,9 +33,12 @@ def _repo(repo_id, count):
 
 
 @pytest.mark.parametrize(
-    ("rest_actors", "expected_count"), [(False, 2), (False, 0), (True, 1)]
+    ("rest_actors", "expected_count", "first_count_succeeds"),
+    [(False, 2, False), (False, 0, False), (True, 1, False), (True, 1, True)],
 )
-def test_collect_and_consolidate_branch_rulesets(caplog, rest_actors, expected_count):
+def test_collect_and_consolidate_branch_rulesets(
+    caplog, rest_actors, expected_count, first_count_succeeds
+):
     shared = {
         "id": 10,
         "name": "Shared",
@@ -105,6 +108,8 @@ def test_collect_and_consolidate_branch_rulesets(caplog, rest_actors, expected_c
         ),
         ("/repositories/3/rulesets", 1): ([{**shared, "node_id": "RRS_shared"}], False),
     }
+    if not rest_actors:
+        responses[("/repositories/3/rulesets/10", None)] = (shared_detail, False)
     calls = []
 
     def get(path, params, allow_redirects):
@@ -132,7 +137,9 @@ def test_collect_and_consolidate_branch_rulesets(caplog, rest_actors, expected_c
         assert "includeParents: true" in json["query"]
         args = json["variables"]
         graphql_calls.append((args["repositoryId"], args["rulesetId"]))
-        if args["repositoryId"] == "R_1":
+        if args["repositoryId"] == "R_1" and (
+            args["rulesetId"] != 10 or not first_count_succeeds
+        ):
             payload = {"data": {"node": None}, "errors": [{"type": "FORBIDDEN"}]}
         else:
             payload = {
@@ -151,7 +158,8 @@ def test_collect_and_consolidate_branch_rulesets(caplog, rest_actors, expected_c
         name="test_repositories",
     )
     rows = list(
-        repositories | repository_rulesets(ctx, fetched={}, bypass_checked=set())
+        repositories
+        | repository_rulesets(ctx, fetched={}, bypass_counts_collected=set())
     )
     assert Counter(calls) == Counter(responses.keys())
     expected_graphql_calls = [("R_1", 10), ("R_1", 12)]

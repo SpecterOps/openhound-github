@@ -2240,7 +2240,7 @@ def repository_rulesets(
     repo: RepositoryQL,
     ctx: SourceContext,
     fetched: dict[str, dict[str, Any]],
-    bypass_checked: set[str],
+    bypass_counts_collected: set[str],
 ):
     """Collect branch rulesets and retry incomplete enrichment across repositories."""
     if repo.branch_ruleset_count is None or repo.branch_ruleset_count <= 0:
@@ -2292,7 +2292,9 @@ def repository_rulesets(
                 ruleset_id = f"github:{ctx.github_deployment_id}:ruleset:{github_id}"
                 cached_details = fetched.get(ruleset_id)
                 details = None
-                if cached_details is None or ruleset_id not in bypass_checked:
+                if cached_details is None or not isinstance(
+                    cached_details.get("bypass_actors"), list
+                ):
                     try:
                         detail_response = client.get(
                             f"{path}/{github_id}",
@@ -2324,14 +2326,13 @@ def repository_rulesets(
                             type(exc).__name__,
                         )
                 bypass_actor_count = None
-                if ruleset_id not in bypass_checked:
-                    policy = details or cached_details or summary
-                    if isinstance(policy.get("bypass_actors"), list):
-                        bypass_checked.add(ruleset_id)
-                    else:
-                        bypass_actor_count = _ruleset_bypass_count(repo, ctx, github_id)
-                        if bypass_actor_count is not None:
-                            bypass_checked.add(ruleset_id)
+                policy = details or cached_details or summary
+                if ruleset_id not in bypass_counts_collected and not isinstance(
+                    policy.get("bypass_actors"), list
+                ):
+                    bypass_actor_count = _ruleset_bypass_count(repo, ctx, github_id)
+                    if bypass_actor_count is not None:
+                        bypass_counts_collected.add(ruleset_id)
                 yield {
                     "ruleset_id": ruleset_id,
                     "github_id": github_id,
@@ -2950,7 +2951,7 @@ def organization_resources(ctx: SourceContext):
         repositories_graphql_resource,
         repositories_graphql_resource | repository_deploy_keys(ctx),
         repositories_graphql_resource
-        | repository_rulesets(ctx, fetched={}, bypass_checked=set()),
+        | repository_rulesets(ctx, fetched={}, bypass_counts_collected=set()),
         repositories_graphql_resource | branches(ctx),
         branch_prot_rules_resource,
         secret_scanning_alerts(ctx),
