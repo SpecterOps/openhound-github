@@ -42,7 +42,9 @@ def test_branches_and_protection_rules_follow_initial_page_cursor(monkeypatch, i
         if "after" in variables:
             start = int(variables["after"])
             end = min(start + variables["count"], total)
-            payload = {"repository": {"refs": {
+            assert "repository: node(id: $id)" in body["query"]
+            assert variables["id"] == repository.id
+            payload = {"repository": {"id": repository.id, "refs": {
                 "nodes": [branch(index) for index in range(start + 1, end + 1)],
                 "pageInfo": {"hasNextPage": end < total, "endCursor": str(end)},
             }}}
@@ -94,7 +96,7 @@ def test_protection_rules_retain_discovered_ids_after_branch_failure(
 
     def failing_pages(*args, **kwargs):
         if overflow_before_failure:
-            yield [{"repository": {"refs": {"nodes": [
+            yield [{"repository": {"id": repository.id, "refs": {"nodes": [
                 {"id": "B_2", "name": "release",
                  "branchProtectionRule": {"id": "RULE_overflow"}},
             ]}}}]
@@ -116,3 +118,95 @@ def test_protection_rules_retain_discovered_ids_after_branch_failure(
     assert set(post.call_args.kwargs["json"]["variables"]["ids"]) == expected_ids
     assert "collection gap for 'acme/repo'" in caplog.text
     assert "overflow unavailable" in caplog.text
+
+
+def test_branch_overflow_rejects_a_different_repository(monkeypatch, caplog):
+    repository = RepositoryQL(
+        id="R_original", name="repo", org_login="acme",
+        refs={
+            "nodes": [{"id": "B_main", "name": "main", "target": {"oid": "sha"}}],
+            "pageInfo": {"hasNextPage": True, "endCursor": "cursor"},
+        },
+    )
+    client = RESTClient("https://api.github.com")
+    ctx = SourceContext(client=client, organizations=[])
+    paginate = Mock(return_value=iter([[{"repository": {
+        "id": "R_successor",
+        "refs": {"nodes": [{"id": "B_successor", "name": "release"}]},
+    }}]]))
+    monkeypatch.setattr(client, "paginate", paginate)
+
+    rows = list(branches.__wrapped__(repository, ctx))
+
+    assert [row["id"] for row in rows] == ["B_main"]
+    assert paginate.call_args.kwargs["json"]["variables"]["id"] == "R_original"
+    assert "unexpected repository ID" in caplog.text
+
+
+@pytest.mark.parametrize("fail_last_page", [False, True])
+def test_classic_rule_listing_collects_rules_without_matching_branches(
+    monkeypatch, caplog, fail_last_page
+):
+    repository = RepositoryQL(
+        id="R_1", name="repo", org_login="acme", branch_protection_rule_count=2,
+        refs={
+            "nodes": [{
+                "id": "B_main", "name": "main", "target": {"oid": "sha"},
+                "branchProtectionRule": {"id": "RULE_main"},
+            }],
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+        },
+    )
+    rules_by_id = {
+        "RULE_main": {"id": "RULE_main", "pattern": "main"},
+        "RULE_future": {
+            "id": "RULE_future", "pattern": "release/*",
+            "blocksCreations": True, "restrictsPushes": True,
+        },
+    }
+    session = Session()
+    listing_cursors = []
+
+    def send(request, **kwargs):
+        body = json.loads(request.body)
+        variables = body["variables"]
+        response = Response()
+        response.request = request
+        response.status_code = 200
+        response.headers["Content-Type"] = "application/json"
+        if "ids" in variables:
+            payload = {"data": {"nodes": [rules_by_id[key] for key in variables["ids"]]}}
+        else:
+            assert "repository: node(id: $id)" in body["query"]
+            assert variables["id"] == repository.id
+            cursor = variables["after"]
+            listing_cursors.append(cursor)
+            if cursor and fail_last_page:
+                payload = {"errors": [{"message": "page unavailable"}]}
+            else:
+                rule_id = "RULE_main" if cursor else "RULE_future"
+                payload = {"data": {"repository": {
+                    "id": repository.id,
+                    "branchProtectionRules": {
+                        "nodes": [{"id": rule_id}],
+                        "totalCount": 2,
+                        "pageInfo": {"hasNextPage": cursor is None, "endCursor": "next"},
+                    },
+                }}}
+        response._content = json.dumps(payload).encode()
+        return response
+
+    monkeypatch.setattr(session, "send", send)
+    client = RESTClient("https://api.github.com", session=session)
+    ctx = SourceContext(client=client, organizations=[])
+
+    rows = list(branch_protection_rules.__wrapped__(repository, ctx))
+
+    assert listing_cursors == [None, "next"]
+    if fail_last_page:
+        assert [row["id"] for row in rows] == ["RULE_main"]
+        assert "classic rule listing failed" in caplog.text
+    else:
+        assert {row["id"]: row["pattern"] for row in rows} == {
+            "RULE_future": "release/*", "RULE_main": "main",
+        }
