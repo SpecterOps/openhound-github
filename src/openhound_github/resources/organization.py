@@ -19,6 +19,7 @@ from openhound_github.graphql import (
     PROTECTION_RULES_QUERY,
     REF_OVERFLOW_QUERY,
     REPO_REFS_QUERY,
+    REPOSITORY_PROTECTION_RULE_IDS_QUERY,
     RULESET_BYPASS_COUNT_QUERY,
     SAML_IDENTITIES_QUERY,
     SAML_QUERY,
@@ -1442,6 +1443,9 @@ def repositories_graphql(ctx: SourceContext):
         ):
             repo_record = {**repo}
             branch_rulesets = repo_record.pop("branchRulesets", None) or {}
+            branch_protection_rules = (
+                repo_record.pop("branchProtectionRules", None) or {}
+            )
             environments = repo_record.pop("environments", None) or {}
             deploy_keys = repo_record.pop("deployKeys", None) or {}
             refs = repo_record.get("refs") or {}
@@ -1451,6 +1455,9 @@ def repositories_graphql(ctx: SourceContext):
                     "id"
                 ),
                 "branch_ruleset_count": branch_rulesets.get("totalCount"),
+                "branch_protection_rule_count": branch_protection_rules.get(
+                    "totalCount"
+                ),
                 "branch_count": refs.get("totalCount"),
                 "environment_count": environments.get("totalCount"),
                 "deploy_key_count": deploy_keys.get("totalCount"),
@@ -1497,10 +1504,9 @@ def _repository_branches(repository: RepositoryQL, ctx: SourceContext):
         data = {
             "query": REF_OVERFLOW_QUERY,
             "variables": {
-                "owner": repository.org_login,
+                "id": repository.id,
                 "count": 100,
                 "after": repository.refs.page_info.end_cursor,
-                "name": repository.name,
             },
         }
 
@@ -1511,7 +1517,14 @@ def _repository_branches(repository: RepositoryQL, ctx: SourceContext):
             paginator=paginator,
             data_selector="data",
         ):
-            for branch in page_data[0]["repository"]["refs"]["nodes"]:
+            repo_page = page_data[0].get("repository") or {}
+            if repo_page.get("id") != repository.id:
+                logger.warning(
+                    "Skipping branch overflow for repository %s: unexpected repository ID",
+                    repository.id,
+                )
+                return
+            for branch in repo_page["refs"]["nodes"]:
                 yield {
                     **branch,
                     "repository_node_id": repository.id,
@@ -1520,15 +1533,46 @@ def _repository_branches(repository: RepositoryQL, ctx: SourceContext):
                 }
 
 
+def _repository_protection_rule_ids(
+    repository: RepositoryQL, client: RESTClient, graphql_path: str
+) -> set[str]:
+    """Read the complete classic rule connection, including rules with no matching refs."""
+    expected_count = repository.branch_protection_rule_count
+    rule_ids: set[str] = set()
+    paginator = GraphQLCursorPaginator(
+        page_info_path="data.repository.branchProtectionRules.pageInfo",
+    )
+    for page_data in client.paginate(
+        graphql_path,
+        method="POST",
+        json={
+            "query": REPOSITORY_PROTECTION_RULE_IDS_QUERY,
+            "variables": {"id": repository.id, "after": None},
+        },
+        paginator=paginator,
+        data_selector="data",
+    ):
+        repo_page = page_data[0].get("repository") or {}
+        if repo_page.get("id") != repository.id:
+            raise ValueError("Unexpected repository ID in classic rule listing")
+        rules = repo_page["branchProtectionRules"]
+        if rules.get("totalCount") != expected_count:
+            raise ValueError("Classic rule count changed during collection")
+        rule_ids.update(rule["id"] for rule in rules["nodes"] if rule and rule.get("id"))
+    if len(rule_ids) != expected_count:
+        raise ValueError("Incomplete classic rule listing")
+    return rule_ids
+
+
 @app.transformer(
     name="branch_protection_rules", columns=BranchProtectionRule, parallelized=True
 )
 def branch_protection_rules(repository: RepositoryQL, ctx: SourceContext):
     """Batch-fetch branch protection rule details for a repository.
 
-    For a given repository, extracts all unique protection rule IDs from its branches
-    (including overflow pagination), batch-fetches the full rule details (settings, allowances),
-    and yields BranchProtectionRule objects.
+    Uses observed branches for allowance recovery and reads the repository's classic
+    rule connection when branch discovery misses rules. Batch-fetches rule details
+    and allowances for the resolved IDs.
 
     Args:
         repository (RepositoryQL): The repository with refs data (can have nested branches).
@@ -1562,8 +1606,22 @@ def branch_protection_rules(repository: RepositoryQL, ctx: SourceContext):
             exc,
         )
 
-    rule_ids_list = list(rule_ids_seen)
     client, graphql_path = _graphql_client_for_org(ctx, repository.org_login)
+    expected_count = repository.branch_protection_rule_count
+    if expected_count is not None and len(rule_ids_seen) < expected_count:
+        try:
+            rule_ids_seen.update(
+                _repository_protection_rule_ids(repository, client, graphql_path)
+            )
+        except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
+            logger.warning(
+                "Branch protection collection gap for '%s/%s': classic rule listing failed: %s",
+                repository.org_login,
+                repository.name,
+                exc,
+            )
+
+    rule_ids_list = sorted(rule_ids_seen)
     for i in range(0, len(rule_ids_list), 100):
         rules_chunk = rule_ids_list[i : i + 100]
         if rules_chunk:
@@ -2365,20 +2423,40 @@ def repository_deploy_keys(repo: RepositoryQL, ctx: SourceContext):
     if repo.deploy_key_count == 0:
         return
 
-    client = _client_for_org(ctx, repo.org_login)
     full_name = f"{repo.org_login}/{repo.name}"
+    if repo.database_id is None or repo.database_id <= 0:
+        logger.warning(
+            "Skipping deploy keys for '%s': missing repository database ID", full_name
+        )
+        return
+
+    client = _client_for_org(ctx, repo.org_login)
+    path = f"/repositories/{repo.database_id}/keys"
 
     try:
-        for page in client.paginate(
-            f"/repos/{full_name}/keys", params={"per_page": 100}
-        ):
-            for deploy_key in page:
+        page = 1
+        while True:
+            # Keep every page on the ID route, even if GitHub supplies a name-based link.
+            response = client.get(
+                path, params={"per_page": 100, "page": page}, allow_redirects=False
+            )
+            if response.is_redirect:
+                logger.warning(
+                    "Skipping redirected deploy key page for '%s'", full_name
+                )
+                return
+            for deploy_key in response.json():
                 yield {
                     **deploy_key,
                     "org_login": repo.org_login,
                     "repository_name": full_name,
                     "repository_node_id": repo.id,
+                    "repository_database_id": repo.database_id,
+                    "repository_identity_verified": True,
                 }
+            if "next" not in response.links:
+                return
+            page += 1
     except Exception as e:
         logger.error(
             f"Error in resource 'repository_deploy_keys' processing repository '{full_name}': {e}",

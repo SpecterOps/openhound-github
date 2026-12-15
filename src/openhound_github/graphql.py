@@ -306,6 +306,9 @@ query RepoRefs($ids: [ID!]!, $branch_count: Int!) {
             branchRulesets: rulesets(first: 1, includeParents: true, targets: [BRANCH]) {
                 totalCount
             }
+            branchProtectionRules(first: 1) {
+                totalCount
+            }
             refs(first: $branch_count, refPrefix: "refs/heads/") {
                 totalCount
                 nodes {
@@ -328,16 +331,34 @@ query RepoRefs($ids: [ID!]!, $branch_count: Int!) {
 """
 
 REF_OVERFLOW_QUERY = """
-query RefOverflow($owner: String!, $name: String!, $count: Int!, $after: String!) {
-    repository(owner: $owner, name: $name) {
-        refs(first: $count, refPrefix: "refs/heads/", after: $after) {
-            nodes {
-                id
-                name
-                target { oid }
-                branchProtectionRule { id }
+query RefOverflow($id: ID!, $count: Int!, $after: String!) {
+    repository: node(id: $id) {
+        ... on Repository {
+            id
+            refs(first: $count, refPrefix: "refs/heads/", after: $after) {
+                nodes {
+                    id
+                    name
+                    target { oid }
+                    branchProtectionRule { id }
+                }
+                pageInfo { endCursor hasNextPage }
             }
-            pageInfo { endCursor hasNextPage }
+        }
+    }
+}
+"""
+
+REPOSITORY_PROTECTION_RULE_IDS_QUERY = """
+query RepositoryProtectionRuleIds($id: ID!, $after: String) {
+    repository: node(id: $id) {
+        ... on Repository {
+            id
+            branchProtectionRules(first: 100, after: $after) {
+                totalCount
+                nodes { id }
+                pageInfo { endCursor hasNextPage }
+            }
         }
     }
 }

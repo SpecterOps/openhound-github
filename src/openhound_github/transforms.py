@@ -24,6 +24,7 @@ def ensure_optional_input_tables(
         CREATE TABLE IF NOT EXISTS {schema}.repositories_graphql (
             id VARCHAR,
             branch_ruleset_count BIGINT,
+            branch_protection_rule_count BIGINT,
             branch_count BIGINT,
             environment_count BIGINT,
             deploy_key_count BIGINT
@@ -238,6 +239,8 @@ def ensure_optional_input_tables(
             ADD COLUMN IF NOT EXISTS id VARCHAR;
         ALTER TABLE {schema}.repositories_graphql
             ADD COLUMN IF NOT EXISTS branch_ruleset_count BIGINT;
+        ALTER TABLE {schema}.repositories_graphql
+            ADD COLUMN IF NOT EXISTS branch_protection_rule_count BIGINT;
         ALTER TABLE {schema}.repositories_graphql
             ADD COLUMN IF NOT EXISTS branch_count BIGINT;
         ALTER TABLE {schema}.repositories_graphql
