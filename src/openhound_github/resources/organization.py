@@ -20,6 +20,7 @@ from openhound_github.graphql import (
     REF_OVERFLOW_QUERY,
     REPO_REFS_QUERY,
     REPOSITORY_PROTECTION_RULE_IDS_QUERY,
+    RULESET_BYPASS_COUNT_QUERY,
     SAML_IDENTITIES_QUERY,
     SAML_QUERY,
     TEAM_MEMBERS_OVERFLOW_QUERY,
@@ -47,6 +48,7 @@ from openhound_github.models.app_owner import AppOwner
 from openhound_github.models.role_permission_catalog import (
     RolePermissionCatalog, RolePermissionDefinition,
 )
+from openhound_github.models.ruleset import Ruleset
 from openhound_github.resources.branch_protection_helpers import (
     ALLOWANCE_FIELDS,
     recover_branch_allowances,
@@ -2262,6 +2264,159 @@ def repository_variables(repo: Repository, ctx: SourceContext):
             }
 
 
+def _ruleset_bypass_count(
+    repo: RepositoryQL, ctx: SourceContext, github_id: int
+) -> int | None:
+    client, path = _graphql_client_for_org(ctx, repo.org_login)
+    try:
+        response = client.post(
+            path,
+            json={
+                "query": RULESET_BYPASS_COUNT_QUERY,
+                "variables": {"repositoryId": repo.id, "rulesetId": github_id},
+            },
+        )
+        if response.status_code == 200:
+            result = response.json()
+            if isinstance(result, dict) and not result.get("errors"):
+                for field in ("data", "node", "ruleset", "bypassActors", "totalCount"):
+                    result = result.get(field) if isinstance(result, dict) else None
+                if type(result) is int and result >= 0:
+                    return result
+    except (requests.RequestException, ValueError):
+        pass
+    logger.warning(
+        "Unable to fetch bypass actor count for ruleset %s on repository %s",
+        github_id,
+        repo.id,
+    )
+    return None
+
+
+@app.transformer(name="repository_rulesets", columns=Ruleset)
+def repository_rulesets(
+    repo: RepositoryQL,
+    ctx: SourceContext,
+    fetched: dict[str, dict[str, Any]],
+    bypass_counts_collected: set[str],
+):
+    """Collect branch rulesets and retry incomplete enrichment across repositories."""
+    if repo.branch_ruleset_count is None or repo.branch_ruleset_count <= 0:
+        return
+    if repo.database_id is None or repo.database_id <= 0:
+        logger.warning(
+            "Skipping rulesets for repository %s: missing database ID", repo.id
+        )
+        return
+
+    client = _client_for_org(ctx, repo.org_login)
+    path = f"/repositories/{repo.database_id}/rulesets"
+    seen = set()
+    summaries = []
+    page = 1
+    try:
+        while True:
+            response = client.get(
+                path,
+                params={
+                    "includes_parents": "true",
+                    "targets": "branch",
+                    "per_page": 100,
+                    "page": page,
+                },
+                allow_redirects=False,
+            )
+            if response.status_code != 200:
+                raise ValueError("Unexpected ruleset list response")
+            batch = response.json()
+            if not isinstance(batch, list):
+                logger.warning(
+                    "Invalid ruleset list response for repository %s", repo.id
+                )
+                return
+            summaries.extend(batch)
+            if "next" not in response.links:
+                break
+            page += 1
+
+        for summary in summaries:
+            github_id = summary.get("id") if isinstance(summary, dict) else None
+            if (
+                type(github_id) is not int
+                or github_id <= 0
+                or not isinstance(summary.get("name"), str)
+            ):
+                logger.warning(
+                    "Skipping invalid ruleset summary for repository %s", repo.id
+                )
+                continue
+            version = summary.get("updated_at")
+            observation = (github_id, version if isinstance(version, str) else None)
+            if observation in seen or summary.get("target", "branch") != "branch":
+                continue
+            seen.add(observation)
+            ruleset_id = f"github:{ctx.github_deployment_id}:ruleset:{github_id}"
+            cached_details = fetched.get(ruleset_id)
+            details = None
+            if cached_details is None or not isinstance(
+                cached_details.get("bypass_actors"), list
+            ):
+                try:
+                    detail_response = client.get(
+                        f"{path}/{github_id}",
+                        params={"includes_parents": "true"},
+                        allow_redirects=False,
+                    )
+                    if detail_response.status_code != 200:
+                        raise ValueError("Unexpected ruleset detail response")
+                    payload = detail_response.json()
+                    if (
+                        not isinstance(payload, dict)
+                        or payload.get("id") != github_id
+                        or not isinstance(payload.get("rules"), list)
+                    ):
+                        raise ValueError("Invalid ruleset detail response")
+                    if payload.get("target", "branch") != "branch":
+                        continue
+                    candidate = {**(cached_details or {}), **summary, **payload}
+                    if (
+                        cached_details is None
+                        or candidate.get("updated_at") != cached_details.get("updated_at")
+                        or isinstance(candidate.get("bypass_actors"), list)
+                    ):
+                        details = candidate
+                        fetched[ruleset_id] = details
+                except (requests.RequestException, ValueError) as exc:
+                    logger.warning(
+                        "Unable to fetch ruleset %s for repository %s (%s)",
+                        github_id,
+                        repo.id,
+                        type(exc).__name__,
+                    )
+            bypass_actor_count = None
+            policy = details or cached_details or summary
+            if ruleset_id not in bypass_counts_collected and not isinstance(
+                policy.get("bypass_actors"), list
+            ):
+                bypass_actor_count = _ruleset_bypass_count(repo, ctx, github_id)
+                if bypass_actor_count is not None:
+                    bypass_counts_collected.add(ruleset_id)
+            yield {
+                "ruleset_id": ruleset_id,
+                "github_id": github_id,
+                "repository_node_id": repo.id,
+                "summary": summary,
+                "details": details,
+                "bypass_actor_count": bypass_actor_count,
+            }
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning(
+            "Unable to list rulesets for repository %s (%s)",
+            repo.id,
+            type(exc).__name__,
+        )
+
+
 @app.transformer(name="repository_deploy_keys", columns=DeployKey, parallelized=True)
 def repository_deploy_keys(repo: RepositoryQL, ctx: SourceContext):
     """Fetch repository deploy keys, including keys disabled by organization policy."""
@@ -2880,6 +3035,8 @@ def organization_resources(ctx: SourceContext):
         org_scim_organizations_resource | scim_users(ctx),
         repositories_graphql_resource,
         repositories_graphql_resource | repository_deploy_keys(ctx),
+        repositories_graphql_resource
+        | repository_rulesets(ctx, fetched={}, bypass_counts_collected=set()),
         repositories_graphql_resource | branches(ctx),
         branch_prot_rules_resource,
         secret_scanning_alerts(ctx),

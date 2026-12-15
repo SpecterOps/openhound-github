@@ -26,6 +26,7 @@ The non-traversable GH_Contains edge represents structural containment within th
 | `GH_Organization` | `GH_OrgVariable` | `false` |
 | `GH_Organization` | `GH_PersonalAccessToken` | `false` |
 | `GH_Organization` | `GH_PersonalAccessTokenRequest` | `false` |
+| `GH_Organization` | `GH_Ruleset` | `false` |
 | `GH_Organization` | `GH_Scope` | `false` |
 | `GH_Organization` | `GH_SecretScanningAlert` | `false` |
 | `GH_Repository` | `GH_Branch` | `false` |
@@ -35,6 +36,7 @@ The non-traversable GH_Contains edge represents structural containment within th
 | `GH_Repository` | `GH_RepoRunner` | `false` |
 | `GH_Repository` | `GH_RepoSecret` | `false` |
 | `GH_Repository` | `GH_RepoVariable` | `false` |
+| `GH_Repository` | `GH_Ruleset` | `false` |
 | `GH_Repository` | `GH_SecretScanningAlert` | `false` |
 | `GH_Repository` | `GH_Workflow` | `false` |
 | `GH_Workflow` | `GH_WorkflowJob` | `false` |
@@ -75,6 +77,7 @@ graph LR
     n28["GH_Workflow"]
     n29["GH_WorkflowJob"]
     n30["GH_WorkflowStep"]
+    n31["GH_Ruleset"]
     n0 -.->|GH_Contains| n1
     n0 -.->|GH_Contains| n13
     n0 -.->|GH_Contains| n2
@@ -95,6 +98,7 @@ graph LR
     n5 -.->|GH_Contains| n18
     n5 -.->|GH_Contains| n19
     n5 -.->|GH_Contains| n20
+    n5 -.->|GH_Contains| n31
     n21 -.->|GH_Contains| n22
     n21 -.->|GH_Contains| n23
     n21 -.->|GH_Contains| n24
@@ -103,6 +107,7 @@ graph LR
     n21 -.->|GH_Contains| n26
     n21 -.->|GH_Contains| n27
     n21 -.->|GH_Contains| n20
+    n21 -.->|GH_Contains| n31
     n21 -.->|GH_Contains| n28
     n28 -.->|GH_Contains| n29
     n29 -.->|GH_Contains| n30

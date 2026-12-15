@@ -25,7 +25,18 @@ class _FakeClient:
         self.request_variables: list[dict[str, object]] = []
 
     def paginate(self, path, **kwargs):
-        return iter([[{"id": 1296269, "node_id": "R_1", "name": "repo", "full_name": "org/repo"}]])
+        return iter(
+            [
+                [
+                    {
+                        "id": 1296269,
+                        "node_id": "R_1",
+                        "name": "repo",
+                        "full_name": "org/repo",
+                    }
+                ]
+            ]
+        )
 
     def post(self, path: str, *, json: dict[str, object]):
         self.request_paths.append(path)

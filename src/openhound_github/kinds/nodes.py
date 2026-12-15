@@ -5,6 +5,9 @@ APP_INSTALLATION = "GH_AppInstallation"
 # Branch and protection nodes
 BRANCH = "GH_Branch"
 BRANCH_PROTECTION_RULE = "GH_BranchProtectionRule"
+RULESET = "GH_Ruleset"
+ORG_RULESET = "GH_OrgRuleset"
+REPO_RULESET = "GH_RepoRuleset"
 
 # Environment nodes
 ENVIRONMENT = "GH_Environment"

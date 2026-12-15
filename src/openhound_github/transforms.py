@@ -754,6 +754,44 @@ def resolve_external_identity_scopes(
     """)
 
 
+def consolidate_rulesets(con: duckdb.DuckDBPyConnection, schema: str) -> None:
+    con.execute(f"""
+        CREATE TABLE IF NOT EXISTS {schema}.repository_rulesets (
+            ruleset_id VARCHAR,
+            repository_node_id VARCHAR,
+            summary JSON,
+            details JSON
+        );
+        ALTER TABLE {schema}.repository_rulesets ADD COLUMN IF NOT EXISTS details JSON;
+        ALTER TABLE {schema}.repository_rulesets ADD COLUMN IF NOT EXISTS bypass_actor_count BIGINT;
+
+        CREATE OR REPLACE TABLE {schema}.ruleset_inventory AS
+        WITH observations AS (
+            SELECT *,
+                   nullif(json_extract_string(summary, '$.updated_at'), '') AS summary_version,
+                   nullif(json_extract_string(details, '$.updated_at'), '') AS detail_version
+            FROM {schema}.repository_rulesets
+        )
+        SELECT ruleset_id,
+               list(DISTINCT repository_node_id ORDER BY repository_node_id) AS repository_ids,
+               first(summary ORDER BY
+                   nullif(json_extract_string(summary, '$.node_id'), '') IS NULL,
+                   repository_node_id
+               ) AS summary,
+               first(details ORDER BY
+                   (json_type(details, '$.bypass_actors') = 'ARRAY') DESC NULLS LAST,
+                   repository_node_id
+               )
+                   FILTER (WHERE details IS NOT NULL) AS details,
+               first(bypass_actor_count ORDER BY repository_node_id)
+                   FILTER (WHERE bypass_actor_count IS NOT NULL) AS bypass_actor_count
+        FROM observations
+        GROUP BY ruleset_id
+        HAVING min(least(summary_version, detail_version))
+            IS NOT DISTINCT FROM max(greatest(summary_version, detail_version));
+    """)
+
+
 def transforms(con: duckdb.DuckDBPyConnection, schema: str = "github") -> None:
     """Apply all preprocessing transformations to the DuckDB lookup database.
 
@@ -764,6 +802,7 @@ def transforms(con: duckdb.DuckDBPyConnection, schema: str = "github") -> None:
 
     ensure_optional_input_tables(con, schema)
     ensure_app_installation_input_tables(con, schema)
+    consolidate_rulesets(con, schema)
     resolve_external_identity_scopes(con, schema)
     join_branch_bpr(con, schema)
     actor_allowances(con, schema)

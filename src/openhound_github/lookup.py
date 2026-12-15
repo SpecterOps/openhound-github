@@ -1,6 +1,6 @@
 import json
 import re
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import Any
 
 import duckdb
@@ -40,6 +40,85 @@ class GithubLookup(LookupManager):
         super().__init__(client, validated_schema)
         self.schema = validated_schema
         self.client = client
+        self._emitted_rulesets: set[str] = set()
+
+    def take_ruleset_inventory(
+        self, ruleset_id: str
+    ) -> tuple[list[str], str, str | None, int | None] | None:
+        """Return the consolidated ruleset once per conversion."""
+        if ruleset_id in self._emitted_rulesets:
+            return None
+        row = self._find_single_row(
+            f"""SELECT repository_ids, summary, details, bypass_actor_count
+            FROM {self.schema}.ruleset_inventory
+            WHERE ruleset_id = ?""",
+            [ruleset_id],
+        )
+        if row is not None:
+            self._emitted_rulesets.add(ruleset_id)
+        return row
+
+    def repository_node_id_for_full_name(self, full_name: str) -> str | None:
+        return self._find_single_object(
+            f"""SELECT min(node_id) FROM {self.schema}.repositories
+            WHERE lower(full_name) = lower(?)
+            HAVING count(DISTINCT node_id) = 1""",
+            [full_name],
+        )
+
+    def ruleset_branch_candidates(self, repository_ids: list[str]):
+        """Load collected branch names and their repository defaults in one query."""
+        return self._find_all_objects(
+            f"""WITH scoped_repositories AS (
+                SELECT node_id, CASE WHEN count(DISTINCT default_branch) = 1
+                                     THEN min(default_branch) END AS default_branch
+                FROM {self.schema}.repositories
+                WHERE node_id IN (SELECT unnest(?))
+                GROUP BY node_id
+            )
+            SELECT DISTINCT branch.id, branch.name, repo.default_branch
+            FROM scoped_repositories repo
+            JOIN {self.schema}.branches branch ON branch.repository_node_id = repo.node_id
+            WHERE branch.id IS NOT NULL AND branch.name IS NOT NULL""",
+            [repository_ids],
+        )
+
+    @cached_property
+    def _ruleset_actor_columns(self) -> set[tuple[str, str]]:
+        return set(
+            self._find_all_objects(
+                """SELECT table_name, column_name FROM information_schema.columns
+            WHERE table_schema = ? AND table_name IN ('users', 'enterprise_users', 'teams', 'applications')""",
+                [self.schema],
+            )
+        )
+
+    def ruleset_bypass_actor_node_id(
+        self, actor_type: str, actor_id: int
+    ) -> str | None:
+        """Resolve a ruleset actor only when its numeric ID identifies one graph node."""
+        sources = {
+            "User": (
+                ("users", "id", "database_id"),
+                ("enterprise_users", "id", "database_id"),
+            ),
+            "Team": (("teams", "id", "database_id"),),
+            "Integration": (("applications", "node_id", "id"),),
+        }.get(actor_type, ())
+        queries = [
+            f"SELECT {node_id} AS id FROM {self.schema}.{table} WHERE {numeric_id} = ?"
+            for table, node_id, numeric_id in sources
+            if {(table, node_id), (table, numeric_id)} <= self._ruleset_actor_columns
+        ]
+        if not queries:
+            return None
+        query = " UNION ALL ".join(queries)
+        return self._find_single_object(
+            f"""SELECT min(id) FROM ({query}) actors
+            WHERE nullif(id, '') IS NOT NULL
+            HAVING count(DISTINCT id) = 1""",
+            [actor_id] * len(queries),
+        )
 
     def _find_single_row(self, *args):
         try:
