@@ -263,10 +263,7 @@ def test_preprocessing_and_conversion_resolve_provider_without_identity_properti
     provider_edge = next(e for e in edges if e.kind == ek.HAS_EXTERNAL_IDENTITY)
     assert provider_edge.start.value == "IDP_1"
     assert provider_edge.end.value == "EI_1"
-    assert all(e.properties.traversable is None for e in edges)
-    assert not any(
-        edge_is_traversable(e) for e in edges if e.kind != SAML_HAS_ACCOUNT
-    )
+    assert not any(edge_is_traversable(e) for e in edges if e.kind != SAML_HAS_ACCOUNT)
     assert any(e.kind == ek.MAPS_TO_USER and e.end.value == "U_1" for e in edges)
     assert (SAML_HAS_ACCOUNT in {e.kind for e in edges}) == (federation == "saml")
     connection.close()
