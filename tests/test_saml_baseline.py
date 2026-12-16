@@ -22,7 +22,8 @@ def _read_graph(graph_dir: Path) -> dict[str, list[dict]]:
     """Merge the converter's graph files into one order-independent document.
 
     The converter splits output across files and stamps every node with the
-    time it ran, so file layout and ``last_seen`` are normalized away. Nodes and
+    time it ran, so file layout and ``last_seen`` are normalized away. The edge
+    property ``traversable`` is also left out: it depends on the core version. Nodes and
     edges are sorted; everything else is exactly what the collector wrote.
     """
     graph: dict[str, list[dict]] = {"nodes": [], "edges": []}
@@ -32,6 +33,10 @@ def _read_graph(graph_dir: Path) -> dict[str, list[dict]]:
             graph[kind].extend(content.get(kind, []))
     for node in graph["nodes"]:
         node["properties"].pop("last_seen", None)
+    # The baseline does not record the edge property `traversable`. Whether
+    # OpenHound core writes it depends on the core version.
+    for edge in graph["edges"]:
+        edge.get("properties", {}).pop("traversable", None)
     # Shared nodes (for example SAML_Issuer) have equal IDs, so the node sort
     # needs the whole node as a tiebreaker to stay independent of input order.
     graph["nodes"].sort(key=lambda node: (node["id"], json.dumps(node, sort_keys=True)))
