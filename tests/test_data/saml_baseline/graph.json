@@ -13,8 +13,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -35,8 +34,7 @@
         "route_source": "github_enterprise_scope_convention",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -57,8 +55,7 @@
         "route_source": "github_organization_scope_convention",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -78,8 +75,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -99,8 +95,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -120,8 +115,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -141,8 +135,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -162,8 +155,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -183,8 +175,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -198,8 +189,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -213,8 +203,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -228,8 +217,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -243,8 +231,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -258,8 +245,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -273,8 +259,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -288,8 +273,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -303,8 +287,7 @@
       },
       "kind": "GH_HasExternalIdentity",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -318,8 +301,7 @@
       },
       "kind": "GH_HasSamlIdentityProvider",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -333,8 +315,7 @@
       },
       "kind": "GH_HasSamlIdentityProvider",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -348,8 +329,7 @@
       },
       "kind": "GH_HasSamlIdentityProvider",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -363,8 +343,7 @@
       },
       "kind": "GH_HasSamlIdentityProvider",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -378,8 +357,7 @@
       },
       "kind": "GH_HasSamlIdentityProvider",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -393,8 +371,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -432,7 +409,6 @@
         "source_field": "samlIdentity.username",
         "source_technology": "github",
         "target_technology": "github",
-        "traversable": false,
         "upn_match_values": []
       },
       "start": {
@@ -447,8 +423,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -488,7 +463,6 @@
         ],
         "source_technology": "github",
         "target_technology": "github",
-        "traversable": false,
         "upn_match_values": []
       },
       "start": {
@@ -503,8 +477,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -542,7 +515,6 @@
         "source_field": "scimIdentity.username",
         "source_technology": "github",
         "target_technology": "github",
-        "traversable": false,
         "upn_match_values": []
       },
       "start": {
@@ -557,8 +529,7 @@
       },
       "kind": "SCIM_Provisioned",
       "properties": {
-        "composed": false,
-        "traversable": true
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -572,8 +543,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -614,7 +584,6 @@
         ],
         "source_technology": "github",
         "target_technology": "github",
-        "traversable": false,
         "upn_match_values": []
       },
       "start": {
@@ -629,8 +598,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -644,8 +612,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -684,7 +651,6 @@
         ],
         "source_technology": "github",
         "target_technology": "github",
-        "traversable": false,
         "upn_match_values": []
       },
       "start": {
@@ -699,8 +665,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -714,8 +679,7 @@
       },
       "kind": "SCIM_Provisioned",
       "properties": {
-        "composed": false,
-        "traversable": true
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -729,8 +693,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -744,8 +707,7 @@
       },
       "kind": "GH_MapsToUser",
       "properties": {
-        "composed": false,
-        "traversable": false
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -766,8 +728,7 @@
         "route_source": "github_organization_scope_convention",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -787,8 +748,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -809,8 +769,7 @@
         "route_source": "github_organization_scope_convention",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -830,8 +789,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -851,8 +809,7 @@
         "relationship_context_version": "saml-relationship-context-v0.5.0",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -873,8 +830,7 @@
         "route_source": "github_organization_scope_convention",
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "source_technology": "github",
-        "target_technology": "github",
-        "traversable": false
+        "target_technology": "github"
       },
       "start": {
         "match_by": "id",
@@ -888,8 +844,7 @@
       },
       "kind": "SCIM_Contains",
       "properties": {
-        "composed": false,
-        "traversable": true
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -903,8 +858,7 @@
       },
       "kind": "SCIM_Contains",
       "properties": {
-        "composed": false,
-        "traversable": true
+        "composed": false
       },
       "start": {
         "match_by": "id",
@@ -932,6 +886,7 @@
         "native_kind": "GH_SamlIdentityProvider",
         "native_object_id": "SAMLIDP_org",
         "native_object_name": "Example Org",
+        "omitted_facts": [],
         "rule_count": 0,
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "technology": "github"
@@ -1056,6 +1011,7 @@
         "native_kind": "GH_SamlIdentityProvider",
         "native_object_id": "SAMLIDP_shared_ghes",
         "native_object_name": "Example Shared",
+        "omitted_facts": [],
         "rule_count": 0,
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "technology": "github"
@@ -1421,6 +1377,7 @@
         "native_kind": "GH_SamlIdentityProvider",
         "native_object_id": "SAMLIDP_shared_com",
         "native_object_name": "Example Shared",
+        "omitted_facts": [],
         "rule_count": 0,
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "technology": "github"
@@ -1460,6 +1417,7 @@
         "native_kind": "GH_SamlIdentityProvider",
         "native_object_id": "SAMLIDP_ent",
         "native_object_name": "Example Enterprise",
+        "omitted_facts": [],
         "rule_count": 0,
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "technology": "github"
@@ -1484,6 +1442,7 @@
         "native_kind": "GH_SamlIdentityProvider",
         "native_object_id": "SAMLIDP_app",
         "native_object_name": "Example App Org",
+        "omitted_facts": [],
         "rule_count": 0,
         "schema_contract_version": "opengraph-saml-v0.3.0",
         "technology": "github"
