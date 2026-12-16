@@ -29,16 +29,20 @@ local_scheme = "no-local-version"
 
 [dependency-groups]
 container = [
-    "openhound>=0.6.0",
+    "openhound>=0.6.1",
 ]
 dev = [
-    "openhound>=0.6.0",
+    "openhound>=0.6.1",
     "pre-commit>=4.5.1",
     "pytest>=9.0.1",
     "ruff>=0.15.5",
     "mypy>=1.19.1",
     "zensical>=0.0.27",
 ]
+
+[tool.uv]
+# OpenHound's meteorjson[orjson] dependency provides the compatible import.
+exclude-dependencies = ["orjson"]
 
 [project.entry-points."openhound.sources"]
 github = "openhound_github.main:app"

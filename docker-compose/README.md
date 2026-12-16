@@ -89,7 +89,8 @@ docker compose logs -f scheduler-github
 ```
 
 The preflight checks configuration resolution, RSA private-key readability,
-and writable storage. It does not authenticate to GitHub or BHE. The one-shot
+and writable storage, including the scheduler's runs directory. It does not
+authenticate to GitHub or BHE. The one-shot
 `storage-init` service prepares the named volumes before the scheduler starts;
 the scheduler itself runs as non-root.
 
@@ -116,7 +117,7 @@ A running container does not update automatically when a tag changes in GHCR.
 
 | Named volume | Contents |
 | --- | --- |
-| `collector-data` | DLT state, the DuckDB lookup database, and application logs under `/var/lib/openhound` |
+| `collector-data` | DLT state, the DuckDB lookup database, application logs, and saved runs under `/var/lib/openhound` |
 | `raw-data` | Raw collection output under `/tmp/openhound` |
 
 ```sh

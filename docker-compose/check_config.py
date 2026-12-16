@@ -43,12 +43,13 @@ for directory in (
     Path(os.environ["DLT_DATA_DIR"]),
     Path(os.environ["PIPELINES_DIR"]),
     Path(os.environ["RUNTIME__LOG_PATH"]),
+    Path(os.environ["OPENHOUND_DEFAULT_RUNS_DIRECTORY"]),
     Path("/tmp/openhound"),
 ):
     with tempfile.TemporaryFile(mode="w+", dir=directory) as probe:
         probe.write("ok")
 
 print("PASS: BHE and enterprise-app configuration resolves; RSA private key is readable.")
-print("PASS: collection, state, lookup, and log directories are writable.")
+print("PASS: collection, state, lookup, log, and runs directories are writable.")
 print("GitHub collector version:", importlib.metadata.version("openhound-github"))
 print("Preflight does not verify credentials against GitHub or BHE.")
