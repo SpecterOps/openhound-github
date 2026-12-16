@@ -7,11 +7,17 @@ services:
     network_mode: none
     restart: "no"
     entrypoint: ["python", "-c"]
+    environment:
+      OPENHOUND_DEFAULT_RUNS_DIRECTORY: &runs-directory /var/lib/openhound/runs
     command:
       - |
         import os
         from pathlib import Path
-        for name in ("/var/lib/openhound", "/var/lib/openhound/work", "/var/lib/openhound/dlt", "/var/lib/openhound/dlt/pipelines", "/var/lib/openhound/logs", "/tmp/openhound"):
+        for name in (
+            "/var/lib/openhound", "/var/lib/openhound/work", "/var/lib/openhound/dlt",
+            "/var/lib/openhound/dlt/pipelines", "/var/lib/openhound/logs",
+            os.environ["OPENHOUND_DEFAULT_RUNS_DIRECTORY"], "/tmp/openhound",
+        ):
             path = Path(name)
             path.mkdir(parents=True, exist_ok=True)
             os.chown(path, 65532, 65532)
@@ -35,6 +41,7 @@ services:
       DLT_DATA_DIR: /var/lib/openhound/dlt
       PIPELINES_DIR: /var/lib/openhound/dlt/pipelines
       RUNTIME__LOG_PATH: /var/lib/openhound/logs
+      OPENHOUND_DEFAULT_RUNS_DIRECTORY: *runs-directory
       DESTINATION__BLOODHOUNDENTERPRISE__COLLECTOR_NAME: github
     volumes:
       - type: bind
