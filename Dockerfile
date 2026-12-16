@@ -27,7 +27,7 @@ WORKDIR /app
 RUN ["uv", "run", "--no-project", "python", "-c", "import os; assert os.environ.get('SETUPTOOLS_SCM_PRETEND_VERSION'), 'COLLECTOR_VERSION is required'"]
 RUN --mount=type=cache,target=/home/nonroot/.cache/uv,uid=65532,gid=65532 \
     ["uv", "sync", "--no-dev", "--group", "container", "--frozen", "--no-editable"]
-RUN ["/app/.venv/bin/python", "-c", "from pathlib import Path; state = Path('/home/nonroot/state'); (state / 'runs').mkdir(parents=True, mode=0o700); (state / 'logs').mkdir(mode=0o700)"]
+RUN ["/app/.venv/bin/python", "-c", "from pathlib import Path; state = Path('/home/nonroot/state'); (state / 'runs').mkdir(parents=True, mode=0o700); (state / 'logs').mkdir(mode=0o700); (state / 'work').mkdir(mode=0o700)"]
 
 FROM runtime-base AS base
 
@@ -47,6 +47,9 @@ COPY --from=builder --chown=65532:65532 /home/nonroot/state/logs /app/logs
 WORKDIR /app
 
 FROM base AS cli
+COPY --from=builder --chown=65532:65532 /home/nonroot/state/work /var/lib/openhound/work
+WORKDIR /var/lib/openhound/work
+ENV DLT_PROJECT_DIR=/app
 ENTRYPOINT ["/app/.venv/bin/python", "-m", "openhound"]
 CMD ["--help"]
 
